@@ -7,47 +7,31 @@
         #grid { display: grid; grid-template-columns: repeat(11, 40px); gap: 2px; margin: 20px 0; }
         .cell { width: 40px; height: 40px; background: #333; display: flex; align-items: center; justify-content: center; font-size: 18px; }
         .cell.object { background: #553; }
-        .controls { margin: 20px 0; }
-        button { padding: 10px 20px; margin: 5px; font-size: 16px; cursor: pointer; }
-        #status { font-size: 24px; margin: 20px 0; }
+        button { padding: 15px 40px; margin: 10px; font-size: 20px; cursor: pointer; }
+        #play { background: #4a4; color: #fff; }
+        #status { font-size: 28px; margin: 20px 0; font-weight: bold; }
         .player1 { color: #4af; }
         .player2 { color: #f4a; }
-        .legend { margin: 20px 0; }
+        .legend { margin: 20px 0; font-size: 16px; }
     </style>
 </head>
 <body>
     <h1>PvP Game: 1 beats 0</h1>
     <div class="legend">
-        <span class="player1">P1 = Player 1</span> |
-        <span class="player2">P2 = Player 2</span> |
+        <span class="player1">0 = Player 1</span> |
+        <span class="player2">0 = Player 2</span> |
         <span style="color: #ff0;">[1] = Object</span>
     </div>
     <div id="grid"></div>
     <div id="status"></div>
-
-    <div class="controls">
-        <h3 class="player1">Player 1</h3>
-        <button onclick="move('player1', -1, 0)">Left</button>
-        <button onclick="move('player1', 1, 0)">Right</button>
-        <button onclick="move('player1', 0, -1)">Up</button>
-        <button onclick="move('player1', 0, 1)">Down</button>
-    </div>
-
-    <div class="controls">
-        <h3 class="player2">Player 2</h3>
-        <button onclick="move('player2', -1, 0)">Left</button>
-        <button onclick="move('player2', 1, 0)">Right</button>
-        <button onclick="move('player2', 0, -1)">Up</button>
-        <button onclick="move('player2', 0, 1)">Down</button>
-    </div>
-
-    <div class="controls">
-        <button onclick="doBattle()" style="background: #f44; color: #fff;">BATTLE!</button>
-        <button onclick="reset()">Reset</button>
+    <div>
+        <button id="play" onclick="play()">PLAY</button>
+        <button onclick="reset()">RESET</button>
     </div>
 
     <script>
         let state = null;
+        let running = false;
 
         async function fetchState() {
             const res = await fetch('/state');
@@ -55,32 +39,38 @@
             render();
         }
 
-        async function move(player, dx, dy) {
-            const p = state[player];
-            const res = await fetch('/move', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({player, x: p.x + dx, y: p.y + dy, z: p.z})
-            });
+        async function step() {
+            const res = await fetch('/step', {method: 'POST'});
             state = await res.json();
             render();
+            return state.game_over;
         }
 
-        async function doBattle() {
+        async function play() {
+            if (running) return;
+            running = true;
+            document.getElementById('play').disabled = true;
+            document.getElementById('status').textContent = 'Running...';
+
+            while (!state.game_over) {
+                await step();
+                await new Promise(r => setTimeout(r, 200));
+            }
+
+            // Battle
             const res = await fetch('/battle', {method: 'POST'});
             const data = await res.json();
-            const statusEl = document.getElementById('status');
-            if (data.result === 'tie') {
-                statusEl.textContent = 'TIE - neither has the object!';
-            } else {
-                statusEl.textContent = data.result.toUpperCase() + ' WINS!';
-            }
+            document.getElementById('status').textContent = data.result.toUpperCase() + ' WINS!';
+            document.getElementById('play').disabled = false;
+            running = false;
         }
 
         async function reset() {
+            running = false;
             const res = await fetch('/reset', {method: 'POST'});
             state = await res.json();
             document.getElementById('status').textContent = '';
+            document.getElementById('play').disabled = false;
             render();
         }
 
@@ -93,7 +83,6 @@
                     const cell = document.createElement('div');
                     cell.className = 'cell';
 
-                    // Check what's in this cell
                     const hasP1 = state.player1.x === x && state.player1.y === y;
                     const hasP2 = state.player2.x === x && state.player2.y === y;
                     const hasObj = state.object.x === x && state.object.y === y && !state.object.held_by;
