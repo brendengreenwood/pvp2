@@ -1,7 +1,11 @@
-def battle(player1: int, player2: int) -> str:
-    """1 beats 0. Same values = tie."""
-    if player1 == player2:
+class Player:
+    def __init__(self):
+        self.has_object = False
+
+def battle(p1: Player, p2: Player) -> str:
+    """Player with the object (1) wins."""
+    if p1.has_object == p2.has_object:
         return "tie"
-    if player1 == 1:
+    if p1.has_object:
         return "player1"
     return "player2"
