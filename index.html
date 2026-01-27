@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>PvP Game - 1 beats 0</title>
+    <style>
+        body { font-family: monospace; background: #111; color: #fff; padding: 20px; }
+        #grid { display: grid; grid-template-columns: repeat(11, 40px); gap: 2px; margin: 20px 0; }
+        .cell { width: 40px; height: 40px; background: #333; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+        .cell.object { background: #553; }
+        .controls { margin: 20px 0; }
+        button { padding: 10px 20px; margin: 5px; font-size: 16px; cursor: pointer; }
+        #status { font-size: 24px; margin: 20px 0; }
+        .player1 { color: #4af; }
+        .player2 { color: #f4a; }
+        .legend { margin: 20px 0; }
+    </style>
+</head>
+<body>
+    <h1>PvP Game: 1 beats 0</h1>
+    <div class="legend">
+        <span class="player1">P1 = Player 1</span> |
+        <span class="player2">P2 = Player 2</span> |
+        <span style="color: #ff0;">[1] = Object</span>
+    </div>
+    <div id="grid"></div>
+    <div id="status"></div>
+
+    <div class="controls">
+        <h3 class="player1">Player 1</h3>
+        <button onclick="move('player1', -1, 0)">Left</button>
+        <button onclick="move('player1', 1, 0)">Right</button>
+        <button onclick="move('player1', 0, -1)">Up</button>
+        <button onclick="move('player1', 0, 1)">Down</button>
+    </div>
+
+    <div class="controls">
+        <h3 class="player2">Player 2</h3>
+        <button onclick="move('player2', -1, 0)">Left</button>
+        <button onclick="move('player2', 1, 0)">Right</button>
+        <button onclick="move('player2', 0, -1)">Up</button>
+        <button onclick="move('player2', 0, 1)">Down</button>
+    </div>
+
+    <div class="controls">
+        <button onclick="doBattle()" style="background: #f44; color: #fff;">BATTLE!</button>
+        <button onclick="reset()">Reset</button>
+    </div>
+
+    <script>
+        let state = null;
+
+        async function fetchState() {
+            const res = await fetch('/state');
+            state = await res.json();
+            render();
+        }
+
+        async function move(player, dx, dy) {
+            const p = state[player];
+            const res = await fetch('/move', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({player, x: p.x + dx, y: p.y + dy, z: p.z})
+            });
+            state = await res.json();
+            render();
+        }
+
+        async function doBattle() {
+            const res = await fetch('/battle', {method: 'POST'});
+            const data = await res.json();
+            const statusEl = document.getElementById('status');
+            if (data.result === 'tie') {
+                statusEl.textContent = 'TIE - neither has the object!';
+            } else {
+                statusEl.textContent = data.result.toUpperCase() + ' WINS!';
+            }
+        }
+
+        async function reset() {
+            const res = await fetch('/reset', {method: 'POST'});
+            state = await res.json();
+            document.getElementById('status').textContent = '';
+            render();
+        }
+
+        function render() {
+            const grid = document.getElementById('grid');
+            grid.innerHTML = '';
+
+            for (let y = 0; y < 11; y++) {
+                for (let x = 0; x < 11; x++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+
+                    // Check what's in this cell
+                    const hasP1 = state.player1.x === x && state.player1.y === y;
+                    const hasP2 = state.player2.x === x && state.player2.y === y;
+                    const hasObj = state.object.x === x && state.object.y === y && !state.object.held_by;
+
+                    if (hasP1 && state.player1.has_object) {
+                        cell.innerHTML = '<span class="player1">1</span>';
+                    } else if (hasP1) {
+                        cell.innerHTML = '<span class="player1">0</span>';
+                    }
+
+                    if (hasP2 && state.player2.has_object) {
+                        cell.innerHTML += '<span class="player2">1</span>';
+                    } else if (hasP2) {
+                        cell.innerHTML += '<span class="player2">0</span>';
+                    }
+
+                    if (hasObj) {
+                        cell.className += ' object';
+                        cell.innerHTML = '<span style="color:#ff0;">[1]</span>';
+                    }
+
+                    grid.appendChild(cell);
+                }
+            }
+        }
+
+        fetchState();
+    </script>
+</body>
+</html>
