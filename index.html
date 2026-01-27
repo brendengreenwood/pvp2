@@ -8,8 +8,9 @@
         .sidebar { width: 280px; }
 
         #grid { display: grid; grid-template-columns: repeat(11, 40px); gap: 2px; margin: 20px 0; }
-        .cell { width: 40px; height: 40px; background: #333; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+        .cell { width: 40px; height: 40px; background: #333; display: flex; align-items: center; justify-content: center; font-size: 14px; transition: all 0.15s ease; }
         .cell.object { background: #553; }
+        .cell.flash { background: #ff0; }
 
         button { padding: 15px 40px; margin: 10px; font-size: 20px; cursor: pointer; }
         #play { background: #4a4; color: #fff; }
@@ -19,34 +20,119 @@
         .player2 { color: #f4a; }
 
         /* Player cards */
-        .player-card { background: #222; border: 2px solid #444; border-radius: 8px; padding: 15px; margin-bottom: 15px; }
+        .player-card { background: #222; border: 2px solid #444; border-radius: 8px; padding: 15px; margin-bottom: 15px; transition: all 0.3s ease; }
         .player-card.p1 { border-color: #4af; }
         .player-card.p2 { border-color: #f4a; }
+        .player-card.pulse { animation: cardPulse 0.4s ease; }
         .player-card h3 { margin: 0 0 10px 0; }
-        .player-card .power { font-size: 32px; font-weight: bold; }
+        .player-card .power { font-size: 32px; font-weight: bold; transition: all 0.2s ease; }
+        .player-card .power.grow { animation: powerGrow 0.3s ease; }
         .player-card .pos { color: #888; font-size: 12px; }
 
         /* Power-up cards */
         .powerups { margin: 20px 0; }
         .powerups h3 { margin-bottom: 10px; }
         .powerup-list { display: flex; flex-wrap: wrap; gap: 8px; }
-        .powerup { background: #332; border: 2px solid #553; border-radius: 6px; padding: 8px 12px; text-align: center; }
+        .powerup { background: #332; border: 2px solid #553; border-radius: 6px; padding: 8px 12px; text-align: center; transition: all 0.3s ease; }
         .powerup .value { color: #ff0; font-size: 18px; font-weight: bold; }
         .powerup .pos { color: #888; font-size: 10px; }
-        .powerup.collected { opacity: 0.3; border-color: #333; }
+        .powerup.collected { opacity: 0.3; border-color: #333; transform: scale(0.9); }
 
         /* Ticker */
         .ticker { background: #1a1a1a; border: 1px solid #333; border-radius: 8px; padding: 10px; height: 200px; overflow-y: auto; }
         .ticker h3 { margin: 0 0 10px 0; color: #888; font-size: 12px; }
-        .ticker-entry { font-size: 12px; padding: 3px 0; border-bottom: 1px solid #222; }
-        .ticker-entry.p1 { color: #4af; }
-        .ticker-entry.p2 { color: #f4a; }
-        .ticker-entry.pickup { color: #ff0; }
-        .ticker-entry.battle { color: #f44; font-weight: bold; }
-        .move-num { color: #666; margin-right: 8px; }
+        .ticker-entry {
+            font-size: 12px;
+            padding: 6px 8px;
+            margin-bottom: 4px;
+            border-radius: 4px;
+            background: #222;
+            opacity: 0;
+            transform: translateX(-20px);
+            animation: slideIn 0.3s ease forwards;
+        }
+        .ticker-entry.p1 { color: #4af; border-left: 3px solid #4af; }
+        .ticker-entry.p2 { color: #f4a; border-left: 3px solid #f4a; }
+        .ticker-entry.pickup {
+            color: #ff0;
+            border-left: 3px solid #ff0;
+            background: #332;
+            animation: slideIn 0.3s ease forwards, glow 0.5s ease;
+        }
+        .ticker-entry.battle {
+            color: #fff;
+            background: linear-gradient(90deg, #f44, #a22);
+            font-weight: bold;
+            font-size: 14px;
+            padding: 10px;
+            text-align: center;
+            border-left: none;
+            animation: slideIn 0.3s ease forwards, battleFlash 0.5s ease;
+        }
+        .ticker-entry.start {
+            color: #4a4;
+            border-left: 3px solid #4a4;
+            background: #232;
+        }
+        .move-num { color: #666; margin-right: 8px; font-size: 10px; }
+
+        /* Animations */
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateX(-20px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+        @keyframes glow {
+            0%, 100% { box-shadow: none; }
+            50% { box-shadow: 0 0 15px #ff0; }
+        }
+        @keyframes battleFlash {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); box-shadow: 0 0 20px #f44; }
+        }
+        @keyframes cardPulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.02); }
+        }
+        @keyframes powerGrow {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.3); }
+            100% { transform: scale(1); }
+        }
+
+        /* Scene overlay */
+        #scene-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.8);
+            z-index: 100;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+        }
+        #scene-overlay.show { display: flex; }
+        #scene-text {
+            font-size: 48px;
+            font-weight: bold;
+            animation: sceneIn 0.5s ease;
+        }
+        #scene-sub {
+            font-size: 24px;
+            color: #888;
+            margin-top: 10px;
+        }
+        @keyframes sceneIn {
+            from { opacity: 0; transform: scale(0.5); }
+            to { opacity: 1; transform: scale(1); }
+        }
     </style>
 </head>
 <body>
+    <div id="scene-overlay">
+        <div id="scene-text"></div>
+        <div id="scene-sub"></div>
+    </div>
+
     <div class="game-area">
         <h1>PvP Game: Biggest Number Wins</h1>
         <div id="grid"></div>
@@ -58,13 +144,13 @@
     </div>
 
     <div class="sidebar">
-        <div class="player-card p1">
+        <div class="player-card p1" id="card-p1">
             <h3 class="player1">Player 1</h3>
             <div class="power player1" id="p1power">0.0</div>
             <div class="pos" id="p1pos">(0, 0)</div>
         </div>
 
-        <div class="player-card p2">
+        <div class="player-card p2" id="card-p2">
             <h3 class="player2">Player 2</h3>
             <div class="power player2" id="p2power">0.0</div>
             <div class="pos" id="p2pos">(10, 10)</div>
@@ -95,12 +181,32 @@
             render();
         }
 
+        async function showScene(text, sub = '', duration = 1000) {
+            const overlay = document.getElementById('scene-overlay');
+            document.getElementById('scene-text').textContent = text;
+            document.getElementById('scene-sub').textContent = sub;
+            overlay.classList.add('show');
+            await new Promise(r => setTimeout(r, duration));
+            overlay.classList.remove('show');
+        }
+
         function addTickerEntry(text, className = '') {
             const entries = document.getElementById('ticker-entries');
             const entry = document.createElement('div');
             entry.className = 'ticker-entry ' + className;
             entry.innerHTML = `<span class="move-num">#${moveCount}</span>${text}`;
             entries.insertBefore(entry, entries.firstChild);
+        }
+
+        function pulseCard(player) {
+            const card = document.getElementById(`card-${player}`);
+            const power = document.getElementById(`${player}power`);
+            card.classList.add('pulse');
+            power.classList.add('grow');
+            setTimeout(() => {
+                card.classList.remove('pulse');
+                power.classList.remove('grow');
+            }, 400);
         }
 
         async function step() {
@@ -111,20 +217,22 @@
 
             // Log movements
             if (prevState.player1.x !== state.player1.x || prevState.player1.y !== state.player1.y) {
-                addTickerEntry(`P1 moved to (${state.player1.x}, ${state.player1.y})`, 'p1');
+                addTickerEntry(`P1 → (${state.player1.x}, ${state.player1.y})`, 'p1');
             }
             if (prevState.player2.x !== state.player2.x || prevState.player2.y !== state.player2.y) {
-                addTickerEntry(`P2 moved to (${state.player2.x}, ${state.player2.y})`, 'p2');
+                addTickerEntry(`P2 → (${state.player2.x}, ${state.player2.y})`, 'p2');
             }
 
-            // Log pickups
+            // Log pickups with animation
             if (state.player1.power > prevState.player1.power) {
                 const gained = (state.player1.power - prevState.player1.power).toFixed(1);
                 addTickerEntry(`P1 picked up +${gained}!`, 'pickup');
+                pulseCard('p1');
             }
             if (state.player2.power > prevState.player2.power) {
                 const gained = (state.player2.power - prevState.player2.power).toFixed(1);
                 addTickerEntry(`P2 picked up +${gained}!`, 'pickup');
+                pulseCard('p2');
             }
 
             // Update collected objects
@@ -142,24 +250,36 @@
             if (running) return;
             running = true;
             document.getElementById('play').disabled = true;
+
+            // Opening scene
+            await showScene('FIGHT!', 'Race for power', 800);
+
             document.getElementById('status').textContent = 'Running...';
-            addTickerEntry('Game started!', '');
+            addTickerEntry('Game started!', 'start');
 
             while (!state.game_over) {
                 await step();
                 await new Promise(r => setTimeout(r, 200));
             }
 
+            // Pre-battle scene
+            await showScene('BATTLE!', `${state.player1.power.toFixed(1)} vs ${state.player2.power.toFixed(1)}`, 1000);
+
             const res = await fetch('/battle', {method: 'POST'});
             const data = await res.json();
             const status = document.getElementById('status');
+
             if (data.result === 'tie') {
+                await showScene('TIE!', `Both have ${data.p1_power}`, 1500);
                 status.textContent = `TIE! (${data.p1_power} vs ${data.p2_power})`;
-                addTickerEntry(`BATTLE: TIE! Both have ${data.p1_power}`, 'battle');
+                addTickerEntry(`TIE! Both have ${data.p1_power}`, 'battle');
             } else {
-                status.textContent = `${data.result.toUpperCase()} WINS! (${data.p1_power} vs ${data.p2_power})`;
-                addTickerEntry(`BATTLE: ${data.result.toUpperCase()} WINS! (${data.p1_power} vs ${data.p2_power})`, 'battle');
+                const winner = data.result.toUpperCase();
+                await showScene(`${winner} WINS!`, `${data.p1_power} vs ${data.p2_power}`, 1500);
+                status.textContent = `${winner} WINS! (${data.p1_power} vs ${data.p2_power})`;
+                addTickerEntry(`${winner} WINS! (${data.p1_power} vs ${data.p2_power})`, 'battle');
             }
+
             document.getElementById('play').disabled = false;
             running = false;
         }
