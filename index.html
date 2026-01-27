@@ -3,9 +3,11 @@
 <head>
     <title>PvP Game - 1 beats 0</title>
     <style>
-        body { font-family: monospace; background: #111; color: #fff; padding: 20px; display: flex; gap: 30px; justify-content: center; }
-        .player-panel { width: 220px; }
-        .game-area { display: flex; flex-direction: column; align-items: center; }
+        * { box-sizing: border-box; }
+        html, body { height: 100%; margin: 0; }
+        body { font-family: monospace; background: #111; color: #fff; padding: 20px; display: flex; gap: 20px; justify-content: center; height: 100vh; overflow: hidden; }
+        .player-panel { flex: 1; max-width: 350px; display: flex; flex-direction: column; height: calc(100vh - 40px); }
+        .game-area { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; }
         .bottom-bar { width: 100%; max-width: 500px; margin-top: 20px; }
 
         #grid { display: grid; grid-template-columns: repeat(11, 40px); gap: 2px; margin: 20px 0; }
@@ -61,23 +63,23 @@
         #turn-indicator.thinking { border-color: #888; }
 
         /* Player cards */
-        .player-card { background: #222; border: 2px solid #444; border-radius: 8px; padding: 20px; transition: all 0.4s ease; text-align: center; }
+        .player-card { background: #222; border: 3px solid #444; border-radius: 12px; padding: 30px; transition: all 0.4s ease; text-align: center; }
         .player-card.p1 { border-color: #4af; }
         .player-card.p2 { border-color: #f4a; }
-        .player-card.active { transform: scale(1.03); }
-        .player-card.p1.active { box-shadow: 0 0 25px rgba(68, 170, 255, 0.6); background: #1a2a3a; }
-        .player-card.p2.active { box-shadow: 0 0 25px rgba(255, 68, 170, 0.6); background: #3a2a2a; }
+        .player-card.active { transform: scale(1.02); }
+        .player-card.p1.active { box-shadow: 0 0 40px rgba(68, 170, 255, 0.6); background: #1a2a3a; }
+        .player-card.p2.active { box-shadow: 0 0 40px rgba(255, 68, 170, 0.6); background: #3a2a2a; }
         .player-card.pulse { animation: cardPulse 0.6s ease; }
-        .player-card h3 { margin: 0 0 10px 0; display: flex; align-items: center; gap: 10px; }
-        .player-card .status-dot { width: 12px; height: 12px; border-radius: 50%; background: #444; transition: all 0.3s ease; }
+        .player-card h3 { margin: 0 0 15px 0; display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 24px; }
+        .player-card .status-dot { width: 16px; height: 16px; border-radius: 50%; background: #444; transition: all 0.3s ease; }
         .player-card.active .status-dot { background: #4f4; animation: dotPulse 0.6s infinite; }
-        .player-card .power { font-size: 36px; font-weight: bold; transition: all 0.3s ease; }
+        .player-card .power { font-size: 72px; font-weight: bold; transition: all 0.3s ease; margin: 20px 0; }
         .player-card .power.grow { animation: powerGrow 0.8s ease; }
-        .player-card .pos { color: #888; font-size: 12px; }
-        .player-card .skill { font-size: 14px; margin-top: 8px; padding: 6px 10px; background: #333; border-radius: 6px; display: inline-block; }
-        .player-card .skill .icon { margin-right: 5px; }
-        .player-card .skill-desc { font-size: 10px; color: #888; margin-top: 4px; }
-        .player-card .action { font-size: 12px; color: #aaa; margin-top: 10px; min-height: 18px; font-style: italic; }
+        .player-card .pos { color: #888; font-size: 16px; margin-bottom: 15px; }
+        .player-card .skill { font-size: 28px; margin-top: 25px; padding: 18px 30px; background: #333; border-radius: 12px; display: inline-block; font-weight: bold; }
+        .player-card .skill .icon { margin-right: 12px; font-size: 32px; }
+        .player-card .skill-desc { font-size: 18px; color: #aaa; margin-top: 12px; line-height: 1.4; }
+        .player-card .action { font-size: 16px; color: #aaa; margin-top: 20px; min-height: 24px; font-style: italic; }
 
         /* Power-up cards */
         .powerups { margin: 20px 0; }
@@ -89,8 +91,8 @@
         .powerup.collected { opacity: 0.3; border-color: #333; transform: scale(0.85); }
 
         /* Ticker */
-        .ticker { background: #1a1a1a; border: 1px solid #333; border-radius: 8px; padding: 10px; height: 250px; overflow-y: auto; margin-top: 15px; }
-        .ticker h3 { margin: 0 0 10px 0; color: #888; font-size: 12px; }
+        .ticker { background: #1a1a1a; border: 2px solid #333; border-radius: 12px; padding: 15px; flex: 1; overflow-y: auto; margin-top: 20px; min-height: 200px; }
+        .ticker h3 { margin: 0 0 15px 0; color: #888; font-size: 14px; text-transform: uppercase; letter-spacing: 2px; }
         .ticker-entry {
             font-size: 12px;
             padding: 8px 10px;
