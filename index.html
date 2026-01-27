@@ -422,10 +422,12 @@
             objs.push({ x: bigOne.x, y: bigOne.y, z: 0, value: 1.0, held_by: null });
 
             // 4-6 smaller power-ups scattered around
+            // Use "prime-ish" values that rarely sum to equal totals
             const numSmall = randInt(4, 6);
+            const smallValues = [0.13, 0.17, 0.23, 0.29, 0.31, 0.37];
             for (let i = 0; i < numSmall; i++) {
                 const pos = randPos(objs, 2);
-                const value = [0.2, 0.3, 0.4][randInt(0, 2)];
+                const value = smallValues[randInt(0, smallValues.length - 1)];
                 objs.push({ x: pos.x, y: pos.y, z: 0, value, held_by: null });
             }
 
