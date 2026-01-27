@@ -394,16 +394,139 @@
             }
         };
 
+        // ===== GAME ENGINE (Client-side) =====
+        function createInitialObjects() {
+            return [
+                { x: 5, y: 5, z: 0, value: 1.0, held_by: null },
+                { x: 2, y: 2, z: 0, value: 0.3, held_by: null },
+                { x: 8, y: 2, z: 0, value: 0.3, held_by: null },
+                { x: 2, y: 8, z: 0, value: 0.3, held_by: null },
+                { x: 8, y: 8, z: 0, value: 0.3, held_by: null },
+            ];
+        }
+
+        function createPlayer(x, y) {
+            return { x, y, z: 0, power: 0 };
+        }
+
+        function stepToward(player, targetX, targetY) {
+            const dx = player.x === targetX ? 0 : (targetX > player.x ? 1 : -1);
+            const dy = player.y === targetY ? 0 : (targetY > player.y ? 1 : -1);
+            player.x += dx;
+            player.y += dy;
+        }
+
+        function findBestTarget(player, other, objects) {
+            const unclaimed = objects.filter(o => o.held_by === null);
+
+            // If stronger, hunt the other player
+            if (player.power > other.power) {
+                return { type: 'player', x: other.x, y: other.y };
+            }
+
+            // Otherwise find best power-up (value / distance)
+            let best = null;
+            let bestScore = -1;
+            for (const obj of unclaimed) {
+                let dist = Math.abs(player.x - obj.x) + Math.abs(player.y - obj.y);
+                if (dist === 0) dist = 0.1;
+                const score = obj.value / dist;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = obj;
+                }
+            }
+
+            if (best) {
+                return { type: 'object', x: best.x, y: best.y };
+            }
+
+            // No objects left, hunt the other player
+            return { type: 'player', x: other.x, y: other.y };
+        }
+
+        function tryPickup(player, objects, playerId) {
+            for (const obj of objects) {
+                if (obj.held_by === null && player.x === obj.x && player.y === obj.y && player.z === obj.z) {
+                    obj.held_by = playerId;
+                    player.power += obj.value;
+                }
+            }
+        }
+
+        function checkCollision(p1, p2) {
+            if (p1.x === p2.x && p1.y === p2.y) {
+                if (p1.power > p2.power) return 'player1';
+                if (p2.power > p1.power) return 'player2';
+            }
+            return null;
+        }
+
+        function battle(p1, p2) {
+            if (p1.power === p2.power) return 'tie';
+            return p1.power > p2.power ? 'player1' : 'player2';
+        }
+
         // ===== GAME STATE =====
+        let player1, player2, objects, gameWinner;
         let state = null;
         let prevState = null;
         let running = false;
         let moveCount = 0;
         let allObjects = [];
 
-        async function fetchState() {
-            const res = await fetch('/state');
-            state = await res.json();
+        function getState() {
+            const unclaimed = objects.filter(o => o.held_by === null);
+            return {
+                player1: { ...player1 },
+                player2: { ...player2 },
+                objects: unclaimed.map(o => ({ x: o.x, y: o.y, z: o.z, value: o.value })),
+                game_over: gameWinner !== null || unclaimed.length === 0,
+                winner: gameWinner,
+                clash: player1.x === player2.x && player1.y === player2.y
+            };
+        }
+
+        function gameStep() {
+            if (gameWinner) return getState();
+
+            // Find targets
+            const target1 = findBestTarget(player1, player2, objects);
+            const target2 = findBestTarget(player2, player1, objects);
+
+            // Move players
+            stepToward(player1, target1.x, target1.y);
+            stepToward(player2, target2.x, target2.y);
+
+            // Try to pick up objects
+            tryPickup(player1, objects, 'p1');
+            tryPickup(player2, objects, 'p2');
+
+            // Check for collision
+            gameWinner = checkCollision(player1, player2);
+
+            return getState();
+        }
+
+        function gameReset() {
+            player1 = createPlayer(0, 0);
+            player2 = createPlayer(10, 10);
+            objects = createInitialObjects();
+            gameWinner = null;
+            return getState();
+        }
+
+        function gameBattle() {
+            const result = gameWinner || battle(player1, player2);
+            return {
+                result,
+                p1_power: player1.power,
+                p2_power: player2.power
+            };
+        }
+
+        function initGame() {
+            state = gameReset();
             allObjects = [...state.objects];
             render();
         }
@@ -524,8 +647,7 @@
             await new Promise(r => setTimeout(r, BEAT));
 
             // Execute the step
-            const res = await fetch('/step', {method: 'POST'});
-            state = await res.json();
+            state = gameStep();
 
             const p1Moved = prevState.player1.x !== state.player1.x || prevState.player1.y !== state.player1.y;
             const p2Moved = prevState.player2.x !== state.player2.x || prevState.player2.y !== state.player2.y;
@@ -636,8 +758,7 @@
                 await new Promise(r => setTimeout(r, BEAT));
             }
 
-            const res = await fetch('/battle', {method: 'POST'});
-            const data = await res.json();
+            const data = gameBattle();
             const status = document.getElementById('status');
 
             if (data.result === 'tie') {
@@ -667,8 +788,7 @@
             running = false;
             moveCount = 0;
             hideWinModal();
-            const res = await fetch('/reset', {method: 'POST'});
-            state = await res.json();
+            state = gameReset();
             allObjects = state.objects.map(o => ({...o, collected: false}));
             document.getElementById('status').textContent = '';
             document.getElementById('ticker-entries-p1').innerHTML = '';
@@ -735,7 +855,7 @@
             }
         }
 
-        fetchState();
+        initGame();
     </script>
 </body>
 </html>
