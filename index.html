@@ -5,13 +5,13 @@
     <style>
         * { box-sizing: border-box; }
         html, body { height: 100%; margin: 0; }
-        body { font-family: monospace; background: #111; color: #fff; padding: 20px; display: flex; gap: 20px; justify-content: center; height: 100vh; overflow: hidden; }
-        .player-panel { flex: 1; max-width: 350px; display: flex; flex-direction: column; height: calc(100vh - 40px); }
-        .game-area { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; }
+        body { font-family: monospace; background: #111; color: #fff; padding: 20px; display: flex; gap: 20px; height: 100vh; overflow: hidden; }
+        .player-panel { width: 350px; flex-shrink: 0; display: flex; flex-direction: column; height: calc(100vh - 40px); }
+        .game-area { display: flex; flex-direction: column; align-items: center; flex: 1; min-width: 0; }
         .bottom-bar { width: 100%; max-width: 500px; margin-top: 20px; }
 
-        #grid { display: grid; grid-template-columns: repeat(11, 40px); gap: 2px; margin: 20px 0; }
-        .cell { width: 40px; height: 40px; background: #333; display: flex; align-items: center; justify-content: center; font-size: 14px; transition: all 0.4s ease; position: relative; }
+        #grid { display: grid; grid-template-columns: repeat(11, 1fr); gap: 3px; margin: 20px 0; width: 100%; max-width: min(calc(100vh - 300px), 100%); aspect-ratio: 1; }
+        .cell { background: #333; display: flex; align-items: center; justify-content: center; font-size: clamp(10px, 2vw, 18px); transition: all 0.4s ease; position: relative; aspect-ratio: 1; }
         .cell.object { background: #553; }
         .cell.p1-here { animation: p1Move 0.6s ease; box-shadow: 0 0 20px #4af; }
         .cell.p2-here { animation: p2Move 0.6s ease; box-shadow: 0 0 20px #f4a; }
