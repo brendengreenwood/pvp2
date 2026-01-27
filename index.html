@@ -697,16 +697,16 @@
             prevState = JSON.parse(JSON.stringify(state));
             moveCount++;
 
-            // === THINKING PHASE (2 beats) ===
+            // === THINKING PHASE (4 beats) ===
             setTurnIndicator(`Turn ${moveCount}`, 'thinking');
             setActivePlayer('both');
             sounds.thinking();
 
             setPlayerAction('p1', 'Analyzing options...');
-            await new Promise(r => setTimeout(r, BEAT));
+            await new Promise(r => setTimeout(r, BEAT * 2));
 
             setPlayerAction('p2', 'Analyzing options...');
-            await new Promise(r => setTimeout(r, BEAT));
+            await new Promise(r => setTimeout(r, BEAT * 2));
 
             // Execute the step
             state = gameStep();
@@ -714,7 +714,7 @@
             const p1Moved = prevState.player1.x !== state.player1.x || prevState.player1.y !== state.player1.y;
             const p2Moved = prevState.player2.x !== state.player2.x || prevState.player2.y !== state.player2.y;
 
-            // === P1 MOVE PHASE (1.5 beats) ===
+            // === P1 MOVE PHASE (3 beats) ===
             setActivePlayer('p1');
             if (p1Moved) {
                 setTurnIndicator(`Player 1 moves`, 'p1-turn');
@@ -725,9 +725,9 @@
                 setPlayerAction('p1', 'Holding position');
             }
             render('p1');
-            await new Promise(r => setTimeout(r, BEAT + HALF));
+            await new Promise(r => setTimeout(r, BEAT * 3));
 
-            // === P2 MOVE PHASE (1.5 beats) ===
+            // === P2 MOVE PHASE (3 beats) ===
             setActivePlayer('p2');
             if (p2Moved) {
                 setTurnIndicator(`Player 2 moves`, 'p2-turn');
@@ -738,9 +738,9 @@
                 setPlayerAction('p2', 'Holding position');
             }
             render('p2');
-            await new Promise(r => setTimeout(r, BEAT + HALF));
+            await new Promise(r => setTimeout(r, BEAT * 3));
 
-            // === PICKUP PHASE (2 beats each) ===
+            // === PICKUP PHASE (4 beats each) ===
             if (state.player1.power > prevState.player1.power) {
                 const gained = (state.player1.power - prevState.player1.power).toFixed(1);
                 setActivePlayer('p1');
@@ -749,7 +749,7 @@
                 sounds.pickup();
                 addTickerEntry(`P1 collected +${gained}!`, 'pickup-p1');
                 pulseCard('p1');
-                await new Promise(r => setTimeout(r, BEAT * 2));
+                await new Promise(r => setTimeout(r, BEAT * 4));
             }
 
             if (state.player2.power > prevState.player2.power) {
@@ -760,7 +760,7 @@
                 sounds.pickup();
                 addTickerEntry(`P2 collected +${gained}!`, 'pickup-p2');
                 pulseCard('p2');
-                await new Promise(r => setTimeout(r, BEAT * 2));
+                await new Promise(r => setTimeout(r, BEAT * 4));
             }
 
             // Update collected objects
@@ -810,21 +810,21 @@
                     addTickerEntry(`${winnerName.toUpperCase()} DESTROYED ${loserName.toUpperCase()}!`, 'clash');
                     document.getElementById(`card-${loser}`).classList.add('destroyed');
 
-                    await new Promise(r => setTimeout(r, BEAT));
-                    await showScene('DESTROYED!', `${winnerName} eliminates ${loserName}`, BEAT * 4);
+                    await new Promise(r => setTimeout(r, BEAT * 2));
+                    await showScene('DESTROYED!', `${winnerName} eliminates ${loserName}`, BEAT * 6);
                     break;
                 }
 
-                // Pause between turns (1 beat)
+                // Pause between turns (2 beats)
                 setTurnIndicator(`End of turn ${moveCount}`);
-                await new Promise(r => setTimeout(r, BEAT));
+                await new Promise(r => setTimeout(r, BEAT * 2));
             }
 
             const data = gameBattle();
             const status = document.getElementById('status');
 
             if (data.result === 'tie') {
-                await showScene('TIE!', `Both have ${data.p1_power} power`, BEAT * 4);
+                await showScene('TIE!', `Both have ${data.p1_power} power`, BEAT * 6);
                 status.textContent = `TIE! (${data.p1_power} vs ${data.p2_power})`;
                 addTickerEntry(`TIE! Both have ${data.p1_power}`, 'battle');
                 sounds.win();
@@ -832,10 +832,10 @@
             } else {
                 const winner = data.result === 'player1' ? 'Player 1' : 'Player 2';
                 if (!state.winner) {
-                    await showScene('BATTLE!', `${data.p1_power} vs ${data.p2_power}`, BEAT * 3);
+                    await showScene('BATTLE!', `${data.p1_power} vs ${data.p2_power}`, BEAT * 4);
                 }
                 sounds.win();
-                await showScene(`${winner.toUpperCase()} WINS!`, `${data.p1_power} vs ${data.p2_power}`, BEAT * 3);
+                await showScene(`${winner.toUpperCase()} WINS!`, `${data.p1_power} vs ${data.p2_power}`, BEAT * 6);
                 status.textContent = `${winner} WINS! (${data.p1_power} vs ${data.p2_power})`;
                 addTickerEntry(`${winner.toUpperCase()} WINS!`, 'battle');
                 showWinModal(data.result, data.p1_power, data.p2_power);
