@@ -69,10 +69,38 @@
             border-left: none;
             animation: slideIn 0.3s ease forwards, battleFlash 0.5s ease;
         }
+        .ticker-entry.clash {
+            color: #fff;
+            background: linear-gradient(90deg, #f80, #a40);
+            font-weight: bold;
+            font-size: 13px;
+            padding: 8px;
+            text-align: center;
+            border-left: none;
+            animation: slideIn 0.3s ease forwards, battleFlash 0.5s ease;
+        }
         .ticker-entry.start {
             color: #4a4;
             border-left: 3px solid #4a4;
             background: #232;
+        }
+        .player-card.destroyed {
+            opacity: 0.3;
+            border-color: #333 !important;
+            animation: destroyed 0.5s ease;
+        }
+        @keyframes destroyed {
+            0% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.1); background: #f44; }
+            100% { transform: scale(0.95); opacity: 0.3; }
+        }
+        .cell.clash-cell {
+            animation: clashFlash 0.3s ease;
+            background: #f80 !important;
+        }
+        @keyframes clashFlash {
+            0%, 100% { background: #f80; }
+            50% { background: #fff; box-shadow: 0 0 30px #f80; }
         }
         .move-num { color: #666; margin-right: 8px; font-size: 10px; }
 
@@ -259,11 +287,22 @@
 
             while (!state.game_over) {
                 await step();
+
+                // Check for clash/destroy
+                if (state.winner) {
+                    const loser = state.winner === 'player1' ? 'p2' : 'p1';
+                    const winnerName = state.winner.toUpperCase();
+                    const loserName = loser === 'p1' ? 'PLAYER1' : 'PLAYER2';
+
+                    addTickerEntry(`${winnerName} DESTROYED ${loserName}!`, 'clash');
+                    document.getElementById(`card-${loser}`).classList.add('destroyed');
+
+                    await showScene('DESTROYED!', `${winnerName} eliminates ${loserName}`, 1200);
+                    break;
+                }
+
                 await new Promise(r => setTimeout(r, 200));
             }
-
-            // Pre-battle scene
-            await showScene('BATTLE!', `${state.player1.power.toFixed(1)} vs ${state.player2.power.toFixed(1)}`, 1000);
 
             const res = await fetch('/battle', {method: 'POST'});
             const data = await res.json();
@@ -275,6 +314,10 @@
                 addTickerEntry(`TIE! Both have ${data.p1_power}`, 'battle');
             } else {
                 const winner = data.result.toUpperCase();
+                if (!state.winner) {
+                    // Only show battle scene if it wasn't a clash
+                    await showScene('BATTLE!', `${state.player1.power.toFixed(1)} vs ${state.player2.power.toFixed(1)}`, 1000);
+                }
                 await showScene(`${winner} WINS!`, `${data.p1_power} vs ${data.p2_power}`, 1500);
                 status.textContent = `${winner} WINS! (${data.p1_power} vs ${data.p2_power})`;
                 addTickerEntry(`${winner} WINS! (${data.p1_power} vs ${data.p2_power})`, 'battle');
@@ -293,6 +336,8 @@
             document.getElementById('status').textContent = '';
             document.getElementById('ticker-entries').innerHTML = '';
             document.getElementById('play').disabled = false;
+            document.getElementById('card-p1').classList.remove('destroyed');
+            document.getElementById('card-p2').classList.remove('destroyed');
             render();
         }
 
