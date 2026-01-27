@@ -5,22 +5,21 @@
     <style>
         body { font-family: monospace; background: #111; color: #fff; padding: 20px; }
         #grid { display: grid; grid-template-columns: repeat(11, 40px); gap: 2px; margin: 20px 0; }
-        .cell { width: 40px; height: 40px; background: #333; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+        .cell { width: 40px; height: 40px; background: #333; display: flex; align-items: center; justify-content: center; font-size: 14px; }
         .cell.object { background: #553; }
         button { padding: 15px 40px; margin: 10px; font-size: 20px; cursor: pointer; }
         #play { background: #4a4; color: #fff; }
         #status { font-size: 28px; margin: 20px 0; font-weight: bold; }
         .player1 { color: #4af; }
         .player2 { color: #f4a; }
-        .legend { margin: 20px 0; font-size: 16px; }
+        .scores { margin: 20px 0; font-size: 20px; }
     </style>
 </head>
 <body>
-    <h1>PvP Game: 1 beats 0</h1>
-    <div class="legend">
-        <span class="player1">0 = Player 1</span> |
-        <span class="player2">0 = Player 2</span> |
-        <span style="color: #ff0;">[1] = Object</span>
+    <h1>PvP Game: Biggest Number Wins</h1>
+    <div class="scores">
+        <span class="player1">P1: <span id="p1power">0</span></span> |
+        <span class="player2">P2: <span id="p2power">0</span></span>
     </div>
     <div id="grid"></div>
     <div id="status"></div>
@@ -60,7 +59,12 @@
             // Battle
             const res = await fetch('/battle', {method: 'POST'});
             const data = await res.json();
-            document.getElementById('status').textContent = data.result.toUpperCase() + ' WINS!';
+            const status = document.getElementById('status');
+            if (data.result === 'tie') {
+                status.textContent = `TIE! (${data.p1_power} vs ${data.p2_power})`;
+            } else {
+                status.textContent = `${data.result.toUpperCase()} WINS! (${data.p1_power} vs ${data.p2_power})`;
+            }
             document.getElementById('play').disabled = false;
             running = false;
         }
@@ -75,6 +79,9 @@
         }
 
         function render() {
+            document.getElementById('p1power').textContent = state.player1.power.toFixed(1);
+            document.getElementById('p2power').textContent = state.player2.power.toFixed(1);
+
             const grid = document.getElementById('grid');
             grid.innerHTML = '';
 
@@ -85,23 +92,19 @@
 
                     const hasP1 = state.player1.x === x && state.player1.y === y;
                     const hasP2 = state.player2.x === x && state.player2.y === y;
-                    const hasObj = state.object.x === x && state.object.y === y && !state.object.held_by;
+                    const obj = state.objects.find(o => o.x === x && o.y === y);
 
-                    if (hasP1 && state.player1.has_object) {
-                        cell.innerHTML = '<span class="player1">1</span>';
-                    } else if (hasP1) {
-                        cell.innerHTML = '<span class="player1">0</span>';
+                    if (hasP1) {
+                        cell.innerHTML = `<span class="player1">${state.player1.power.toFixed(1)}</span>`;
                     }
-
-                    if (hasP2 && state.player2.has_object) {
-                        cell.innerHTML += '<span class="player2">1</span>';
-                    } else if (hasP2) {
-                        cell.innerHTML += '<span class="player2">0</span>';
+                    if (hasP2) {
+                        cell.innerHTML += `<span class="player2">${state.player2.power.toFixed(1)}</span>`;
                     }
-
-                    if (hasObj) {
+                    if (obj) {
                         cell.className += ' object';
-                        cell.innerHTML = '<span style="color:#ff0;">[1]</span>';
+                        if (!hasP1 && !hasP2) {
+                            cell.innerHTML = `<span style="color:#ff0;">${obj.value}</span>`;
+                        }
                     }
 
                     grid.appendChild(cell);
