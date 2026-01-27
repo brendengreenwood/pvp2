@@ -257,43 +257,49 @@
             osc.stop(audioCtx.currentTime + duration);
         }
 
+        // 128 BPM = 469ms per beat, 234ms per 1/2 beat, 117ms per 1/4 beat
+        const BPM = 128;
+        const BEAT = 60000 / BPM;  // 469ms
+        const HALF = BEAT / 2;     // 234ms
+        const QUARTER = BEAT / 4;  // 117ms
+
         const sounds = {
             thinking: () => {
-                playTone(200, 0.1, 'sine', 0.1);
-                setTimeout(() => playTone(250, 0.1, 'sine', 0.08), 100);
+                playTone(200, 0.15, 'sine', 0.1);
+                setTimeout(() => playTone(250, 0.15, 'sine', 0.08), QUARTER);
             },
             p1Move: () => {
-                playTone(330, 0.15, 'triangle', 0.25);
-                setTimeout(() => playTone(440, 0.1, 'triangle', 0.15), 80);
+                playTone(330, 0.2, 'triangle', 0.25);
+                setTimeout(() => playTone(440, 0.15, 'triangle', 0.15), QUARTER);
             },
             p2Move: () => {
-                playTone(392, 0.15, 'triangle', 0.25);
-                setTimeout(() => playTone(523, 0.1, 'triangle', 0.15), 80);
+                playTone(392, 0.2, 'triangle', 0.25);
+                setTimeout(() => playTone(523, 0.15, 'triangle', 0.15), QUARTER);
             },
             pickup: () => {
-                playTone(523, 0.1, 'sine', 0.3);
-                setTimeout(() => playTone(659, 0.1, 'sine', 0.3), 80);
-                setTimeout(() => playTone(784, 0.15, 'sine', 0.3), 160);
-                setTimeout(() => playTone(1047, 0.3, 'sine', 0.2), 240);
+                playTone(523, 0.15, 'sine', 0.3);
+                setTimeout(() => playTone(659, 0.15, 'sine', 0.3), QUARTER);
+                setTimeout(() => playTone(784, 0.2, 'sine', 0.3), HALF);
+                setTimeout(() => playTone(1047, 0.4, 'sine', 0.2), HALF + QUARTER);
             },
             clash: () => {
-                playTone(150, 0.3, 'sawtooth', 0.4);
-                playTone(100, 0.4, 'square', 0.2);
-                setTimeout(() => playTone(80, 0.3, 'sawtooth', 0.3), 100);
+                playTone(150, 0.4, 'sawtooth', 0.4);
+                playTone(100, 0.5, 'square', 0.2);
+                setTimeout(() => playTone(80, 0.4, 'sawtooth', 0.3), QUARTER);
             },
             win: () => {
-                playTone(523, 0.15, 'square', 0.2);
-                setTimeout(() => playTone(659, 0.15, 'square', 0.2), 150);
-                setTimeout(() => playTone(784, 0.15, 'square', 0.2), 300);
-                setTimeout(() => playTone(1047, 0.4, 'square', 0.25), 450);
+                playTone(523, 0.2, 'square', 0.2);
+                setTimeout(() => playTone(659, 0.2, 'square', 0.2), HALF);
+                setTimeout(() => playTone(784, 0.2, 'square', 0.2), BEAT);
+                setTimeout(() => playTone(1047, 0.5, 'square', 0.25), BEAT + HALF);
             },
             start: () => {
-                playTone(440, 0.1, 'square', 0.15);
-                setTimeout(() => playTone(554, 0.1, 'square', 0.15), 120);
-                setTimeout(() => playTone(659, 0.2, 'square', 0.2), 240);
+                playTone(440, 0.15, 'square', 0.15);
+                setTimeout(() => playTone(554, 0.15, 'square', 0.15), HALF);
+                setTimeout(() => playTone(659, 0.3, 'square', 0.2), BEAT);
             },
             turnEnd: () => {
-                playTone(220, 0.1, 'sine', 0.1);
+                playTone(220, 0.15, 'sine', 0.1);
             }
         };
 
@@ -358,16 +364,16 @@
             prevState = JSON.parse(JSON.stringify(state));
             moveCount++;
 
-            // === THINKING PHASE ===
+            // === THINKING PHASE (2 beats) ===
             setTurnIndicator(`Turn ${moveCount}`, 'thinking');
             setActivePlayer('both');
             sounds.thinking();
 
             setPlayerAction('p1', 'Analyzing options...');
-            await new Promise(r => setTimeout(r, 600));
+            await new Promise(r => setTimeout(r, BEAT));
 
             setPlayerAction('p2', 'Analyzing options...');
-            await new Promise(r => setTimeout(r, 600));
+            await new Promise(r => setTimeout(r, BEAT));
 
             // Execute the step
             const res = await fetch('/step', {method: 'POST'});
@@ -376,7 +382,7 @@
             const p1Moved = prevState.player1.x !== state.player1.x || prevState.player1.y !== state.player1.y;
             const p2Moved = prevState.player2.x !== state.player2.x || prevState.player2.y !== state.player2.y;
 
-            // === P1 MOVE PHASE ===
+            // === P1 MOVE PHASE (1.5 beats) ===
             setActivePlayer('p1');
             if (p1Moved) {
                 setTurnIndicator(`Player 1 moves`, 'p1-turn');
@@ -387,9 +393,9 @@
                 setPlayerAction('p1', 'Holding position');
             }
             render('p1');
-            await new Promise(r => setTimeout(r, 700));
+            await new Promise(r => setTimeout(r, BEAT + HALF));
 
-            // === P2 MOVE PHASE ===
+            // === P2 MOVE PHASE (1.5 beats) ===
             setActivePlayer('p2');
             if (p2Moved) {
                 setTurnIndicator(`Player 2 moves`, 'p2-turn');
@@ -400,9 +406,9 @@
                 setPlayerAction('p2', 'Holding position');
             }
             render('p2');
-            await new Promise(r => setTimeout(r, 700));
+            await new Promise(r => setTimeout(r, BEAT + HALF));
 
-            // === PICKUP PHASE ===
+            // === PICKUP PHASE (2 beats each) ===
             if (state.player1.power > prevState.player1.power) {
                 const gained = (state.player1.power - prevState.player1.power).toFixed(1);
                 setActivePlayer('p1');
@@ -411,7 +417,7 @@
                 sounds.pickup();
                 addTickerEntry(`P1 collected +${gained}!`, 'pickup-p1');
                 pulseCard('p1');
-                await new Promise(r => setTimeout(r, 1000));
+                await new Promise(r => setTimeout(r, BEAT * 2));
             }
 
             if (state.player2.power > prevState.player2.power) {
@@ -422,7 +428,7 @@
                 sounds.pickup();
                 addTickerEntry(`P2 collected +${gained}!`, 'pickup-p2');
                 pulseCard('p2');
-                await new Promise(r => setTimeout(r, 1000));
+                await new Promise(r => setTimeout(r, BEAT * 2));
             }
 
             // Update collected objects
@@ -432,7 +438,7 @@
                 collected: !currentPositions.includes(`${o.x},${o.y}`)
             }));
 
-            // === END TURN ===
+            // === END TURN (1 beat) ===
             setPlayerAction('p1', '');
             setPlayerAction('p2', '');
             setActivePlayer(null);
@@ -453,7 +459,7 @@
             }
 
             sounds.start();
-            await showScene('FIGHT!', 'Race for power', 1500);
+            await showScene('FIGHT!', 'Race for power', BEAT * 4);  // 4 beats
 
             document.getElementById('status').textContent = '';
             addTickerEntry('Game started!', 'start');
@@ -472,14 +478,14 @@
                     addTickerEntry(`${winnerName.toUpperCase()} DESTROYED ${loserName.toUpperCase()}!`, 'clash');
                     document.getElementById(`card-${loser}`).classList.add('destroyed');
 
-                    await new Promise(r => setTimeout(r, 500));
-                    await showScene('DESTROYED!', `${winnerName} eliminates ${loserName}`, 2000);
+                    await new Promise(r => setTimeout(r, BEAT));
+                    await showScene('DESTROYED!', `${winnerName} eliminates ${loserName}`, BEAT * 4);
                     break;
                 }
 
-                // Pause between turns
+                // Pause between turns (1 beat)
                 setTurnIndicator(`End of turn ${moveCount}`);
-                await new Promise(r => setTimeout(r, 600));
+                await new Promise(r => setTimeout(r, BEAT));
             }
 
             const res = await fetch('/battle', {method: 'POST'});
@@ -487,16 +493,16 @@
             const status = document.getElementById('status');
 
             if (data.result === 'tie') {
-                await showScene('TIE!', `Both have ${data.p1_power} power`, 2000);
+                await showScene('TIE!', `Both have ${data.p1_power} power`, BEAT * 4);
                 status.textContent = `TIE! (${data.p1_power} vs ${data.p2_power})`;
                 addTickerEntry(`TIE! Both have ${data.p1_power}`, 'battle');
             } else {
                 const winner = data.result === 'player1' ? 'Player 1' : 'Player 2';
                 if (!state.winner) {
-                    await showScene('BATTLE!', `${data.p1_power} vs ${data.p2_power}`, 1500);
+                    await showScene('BATTLE!', `${data.p1_power} vs ${data.p2_power}`, BEAT * 3);
                 }
                 sounds.win();
-                await showScene(`${winner.toUpperCase()} WINS!`, `${data.p1_power} vs ${data.p2_power}`, 2500);
+                await showScene(`${winner.toUpperCase()} WINS!`, `${data.p1_power} vs ${data.p2_power}`, BEAT * 5);
                 status.textContent = `${winner} WINS! (${data.p1_power} vs ${data.p2_power})`;
                 addTickerEntry(`${winner.toUpperCase()} WINS!`, 'battle');
             }
