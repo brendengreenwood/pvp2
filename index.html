@@ -3,44 +3,137 @@
 <head>
     <title>PvP Game - 1 beats 0</title>
     <style>
-        body { font-family: monospace; background: #111; color: #fff; padding: 20px; }
+        body { font-family: monospace; background: #111; color: #fff; padding: 20px; display: flex; gap: 40px; }
+        .game-area { flex: 1; }
+        .sidebar { width: 280px; }
+
         #grid { display: grid; grid-template-columns: repeat(11, 40px); gap: 2px; margin: 20px 0; }
         .cell { width: 40px; height: 40px; background: #333; display: flex; align-items: center; justify-content: center; font-size: 14px; }
         .cell.object { background: #553; }
+
         button { padding: 15px 40px; margin: 10px; font-size: 20px; cursor: pointer; }
         #play { background: #4a4; color: #fff; }
         #status { font-size: 28px; margin: 20px 0; font-weight: bold; }
+
         .player1 { color: #4af; }
         .player2 { color: #f4a; }
-        .scores { margin: 20px 0; font-size: 20px; }
+
+        /* Player cards */
+        .player-card { background: #222; border: 2px solid #444; border-radius: 8px; padding: 15px; margin-bottom: 15px; }
+        .player-card.p1 { border-color: #4af; }
+        .player-card.p2 { border-color: #f4a; }
+        .player-card h3 { margin: 0 0 10px 0; }
+        .player-card .power { font-size: 32px; font-weight: bold; }
+        .player-card .pos { color: #888; font-size: 12px; }
+
+        /* Power-up cards */
+        .powerups { margin: 20px 0; }
+        .powerups h3 { margin-bottom: 10px; }
+        .powerup-list { display: flex; flex-wrap: wrap; gap: 8px; }
+        .powerup { background: #332; border: 2px solid #553; border-radius: 6px; padding: 8px 12px; text-align: center; }
+        .powerup .value { color: #ff0; font-size: 18px; font-weight: bold; }
+        .powerup .pos { color: #888; font-size: 10px; }
+        .powerup.collected { opacity: 0.3; border-color: #333; }
+
+        /* Ticker */
+        .ticker { background: #1a1a1a; border: 1px solid #333; border-radius: 8px; padding: 10px; height: 200px; overflow-y: auto; }
+        .ticker h3 { margin: 0 0 10px 0; color: #888; font-size: 12px; }
+        .ticker-entry { font-size: 12px; padding: 3px 0; border-bottom: 1px solid #222; }
+        .ticker-entry.p1 { color: #4af; }
+        .ticker-entry.p2 { color: #f4a; }
+        .ticker-entry.pickup { color: #ff0; }
+        .ticker-entry.battle { color: #f44; font-weight: bold; }
+        .move-num { color: #666; margin-right: 8px; }
     </style>
 </head>
 <body>
-    <h1>PvP Game: Biggest Number Wins</h1>
-    <div class="scores">
-        <span class="player1">P1: <span id="p1power">0</span></span> |
-        <span class="player2">P2: <span id="p2power">0</span></span>
+    <div class="game-area">
+        <h1>PvP Game: Biggest Number Wins</h1>
+        <div id="grid"></div>
+        <div id="status"></div>
+        <div>
+            <button id="play" onclick="play()">PLAY</button>
+            <button onclick="reset()">RESET</button>
+        </div>
     </div>
-    <div id="grid"></div>
-    <div id="status"></div>
-    <div>
-        <button id="play" onclick="play()">PLAY</button>
-        <button onclick="reset()">RESET</button>
+
+    <div class="sidebar">
+        <div class="player-card p1">
+            <h3 class="player1">Player 1</h3>
+            <div class="power player1" id="p1power">0.0</div>
+            <div class="pos" id="p1pos">(0, 0)</div>
+        </div>
+
+        <div class="player-card p2">
+            <h3 class="player2">Player 2</h3>
+            <div class="power player2" id="p2power">0.0</div>
+            <div class="pos" id="p2pos">(10, 10)</div>
+        </div>
+
+        <div class="powerups">
+            <h3>Power-Ups</h3>
+            <div class="powerup-list" id="powerup-list"></div>
+        </div>
+
+        <div class="ticker" id="ticker">
+            <h3>MOVE LOG</h3>
+            <div id="ticker-entries"></div>
+        </div>
     </div>
 
     <script>
         let state = null;
+        let prevState = null;
         let running = false;
+        let moveCount = 0;
+        let allObjects = [];
 
         async function fetchState() {
             const res = await fetch('/state');
             state = await res.json();
+            allObjects = [...state.objects];
             render();
         }
 
+        function addTickerEntry(text, className = '') {
+            const entries = document.getElementById('ticker-entries');
+            const entry = document.createElement('div');
+            entry.className = 'ticker-entry ' + className;
+            entry.innerHTML = `<span class="move-num">#${moveCount}</span>${text}`;
+            entries.insertBefore(entry, entries.firstChild);
+        }
+
         async function step() {
+            prevState = JSON.parse(JSON.stringify(state));
             const res = await fetch('/step', {method: 'POST'});
             state = await res.json();
+            moveCount++;
+
+            // Log movements
+            if (prevState.player1.x !== state.player1.x || prevState.player1.y !== state.player1.y) {
+                addTickerEntry(`P1 moved to (${state.player1.x}, ${state.player1.y})`, 'p1');
+            }
+            if (prevState.player2.x !== state.player2.x || prevState.player2.y !== state.player2.y) {
+                addTickerEntry(`P2 moved to (${state.player2.x}, ${state.player2.y})`, 'p2');
+            }
+
+            // Log pickups
+            if (state.player1.power > prevState.player1.power) {
+                const gained = (state.player1.power - prevState.player1.power).toFixed(1);
+                addTickerEntry(`P1 picked up +${gained}!`, 'pickup');
+            }
+            if (state.player2.power > prevState.player2.power) {
+                const gained = (state.player2.power - prevState.player2.power).toFixed(1);
+                addTickerEntry(`P2 picked up +${gained}!`, 'pickup');
+            }
+
+            // Update collected objects
+            const currentPositions = state.objects.map(o => `${o.x},${o.y}`);
+            allObjects = allObjects.map(o => ({
+                ...o,
+                collected: !currentPositions.includes(`${o.x},${o.y}`)
+            }));
+
             render();
             return state.game_over;
         }
@@ -50,20 +143,22 @@
             running = true;
             document.getElementById('play').disabled = true;
             document.getElementById('status').textContent = 'Running...';
+            addTickerEntry('Game started!', '');
 
             while (!state.game_over) {
                 await step();
                 await new Promise(r => setTimeout(r, 200));
             }
 
-            // Battle
             const res = await fetch('/battle', {method: 'POST'});
             const data = await res.json();
             const status = document.getElementById('status');
             if (data.result === 'tie') {
                 status.textContent = `TIE! (${data.p1_power} vs ${data.p2_power})`;
+                addTickerEntry(`BATTLE: TIE! Both have ${data.p1_power}`, 'battle');
             } else {
                 status.textContent = `${data.result.toUpperCase()} WINS! (${data.p1_power} vs ${data.p2_power})`;
+                addTickerEntry(`BATTLE: ${data.result.toUpperCase()} WINS! (${data.p1_power} vs ${data.p2_power})`, 'battle');
             }
             document.getElementById('play').disabled = false;
             running = false;
@@ -71,17 +166,34 @@
 
         async function reset() {
             running = false;
+            moveCount = 0;
             const res = await fetch('/reset', {method: 'POST'});
             state = await res.json();
+            allObjects = state.objects.map(o => ({...o, collected: false}));
             document.getElementById('status').textContent = '';
+            document.getElementById('ticker-entries').innerHTML = '';
             document.getElementById('play').disabled = false;
             render();
         }
 
         function render() {
+            // Player cards
             document.getElementById('p1power').textContent = state.player1.power.toFixed(1);
             document.getElementById('p2power').textContent = state.player2.power.toFixed(1);
+            document.getElementById('p1pos').textContent = `(${state.player1.x}, ${state.player1.y})`;
+            document.getElementById('p2pos').textContent = `(${state.player2.x}, ${state.player2.y})`;
 
+            // Power-ups list
+            const powerupList = document.getElementById('powerup-list');
+            powerupList.innerHTML = '';
+            allObjects.forEach(obj => {
+                const div = document.createElement('div');
+                div.className = 'powerup' + (obj.collected ? ' collected' : '');
+                div.innerHTML = `<div class="value">${obj.value}</div><div class="pos">(${obj.x},${obj.y})</div>`;
+                powerupList.appendChild(div);
+            });
+
+            // Grid
             const grid = document.getElementById('grid');
             grid.innerHTML = '';
 
