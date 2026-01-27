@@ -22,6 +22,28 @@
         .player1 { color: #4af; }
         .player2 { color: #f4a; }
 
+        /* Beat pulse indicator */
+        #beat-container {
+            display: flex;
+            justify-content: center;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        .beat-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #333;
+            transition: all 0.1s ease;
+        }
+        .beat-dot.active {
+            background: #fff;
+            box-shadow: 0 0 15px #fff;
+            transform: scale(1.3);
+        }
+        .beat-dot.p1-color.active { background: #4af; box-shadow: 0 0 15px #4af; }
+        .beat-dot.p2-color.active { background: #f4a; box-shadow: 0 0 15px #f4a; }
+
         /* Turn indicator */
         #turn-indicator {
             font-size: 18px;
@@ -36,7 +58,7 @@
         }
         #turn-indicator.p1-turn { border-color: #4af; background: #1a2a3a; }
         #turn-indicator.p2-turn { border-color: #f4a; background: #3a2a2a; }
-        #turn-indicator.thinking { border-color: #888; animation: thinkingPulse 0.8s infinite; }
+        #turn-indicator.thinking { border-color: #888; }
 
         /* Player cards */
         .player-card { background: #222; border: 2px solid #444; border-radius: 8px; padding: 20px; transition: all 0.4s ease; text-align: center; }
@@ -304,6 +326,12 @@
     <!-- Game Area (Center) -->
     <div class="game-area">
         <h1>PvP Game</h1>
+        <div id="beat-container">
+            <div class="beat-dot" id="beat-0"></div>
+            <div class="beat-dot" id="beat-1"></div>
+            <div class="beat-dot" id="beat-2"></div>
+            <div class="beat-dot" id="beat-3"></div>
+        </div>
         <div id="turn-indicator">Press PLAY to start</div>
         <div id="grid"></div>
         <div id="status"></div>
@@ -391,8 +419,52 @@
             },
             turnEnd: () => {
                 playTone(220, 0.15, 'sine', 0.1);
+            },
+            tick: () => {
+                playTone(800, 0.05, 'sine', 0.08);
             }
         };
+
+        // ===== BEAT SYSTEM =====
+        let beatInterval = null;
+        let beatIndex = 0;
+        let beatColor = '';
+
+        function startBeat() {
+            if (beatInterval) return;
+            beatIndex = 0;
+            beatInterval = setInterval(() => {
+                // Clear all dots
+                for (let i = 0; i < 4; i++) {
+                    const dot = document.getElementById(`beat-${i}`);
+                    dot.classList.remove('active', 'p1-color', 'p2-color');
+                }
+                // Light up current dot
+                const currentDot = document.getElementById(`beat-${beatIndex}`);
+                currentDot.classList.add('active');
+                if (beatColor) currentDot.classList.add(beatColor);
+
+                // Tick sound
+                sounds.tick();
+
+                beatIndex = (beatIndex + 1) % 4;
+            }, BEAT);
+        }
+
+        function stopBeat() {
+            if (beatInterval) {
+                clearInterval(beatInterval);
+                beatInterval = null;
+            }
+            // Clear all dots
+            for (let i = 0; i < 4; i++) {
+                document.getElementById(`beat-${i}`).classList.remove('active', 'p1-color', 'p2-color');
+            }
+        }
+
+        function setBeatColor(color) {
+            beatColor = color; // 'p1-color', 'p2-color', or ''
+        }
 
         // ===== GAME ENGINE (Client-side) =====
 
@@ -698,6 +770,7 @@
             moveCount++;
 
             // === THINKING PHASE (4 beats) ===
+            setBeatColor('');
             setTurnIndicator(`Turn ${moveCount}`, 'thinking');
             setActivePlayer('both');
             sounds.thinking();
@@ -708,6 +781,10 @@
             setPlayerAction('p2', 'Analyzing options...');
             await new Promise(r => setTimeout(r, BEAT * 2));
 
+            // Clear thinking state
+            setPlayerAction('p1', '');
+            setPlayerAction('p2', '');
+
             // Execute the step
             state = gameStep();
 
@@ -715,6 +792,7 @@
             const p2Moved = prevState.player2.x !== state.player2.x || prevState.player2.y !== state.player2.y;
 
             // === P1 MOVE PHASE (3 beats) ===
+            setBeatColor('p1-color');
             setActivePlayer('p1');
             if (p1Moved) {
                 setTurnIndicator(`Player 1 moves`, 'p1-turn');
@@ -722,12 +800,15 @@
                 sounds.p1Move();
                 addTickerEntry(`P1 → (${state.player1.x}, ${state.player1.y})`, 'p1');
             } else {
+                setTurnIndicator(`Player 1 holds`, 'p1-turn');
                 setPlayerAction('p1', 'Holding position');
             }
             render('p1');
             await new Promise(r => setTimeout(r, BEAT * 3));
+            setPlayerAction('p1', '');
 
             // === P2 MOVE PHASE (3 beats) ===
+            setBeatColor('p2-color');
             setActivePlayer('p2');
             if (p2Moved) {
                 setTurnIndicator(`Player 2 moves`, 'p2-turn');
@@ -735,14 +816,17 @@
                 sounds.p2Move();
                 addTickerEntry(`P2 → (${state.player2.x}, ${state.player2.y})`, 'p2');
             } else {
+                setTurnIndicator(`Player 2 holds`, 'p2-turn');
                 setPlayerAction('p2', 'Holding position');
             }
             render('p2');
             await new Promise(r => setTimeout(r, BEAT * 3));
+            setPlayerAction('p2', '');
 
             // === PICKUP PHASE (4 beats each) ===
             if (state.player1.power > prevState.player1.power) {
                 const gained = (state.player1.power - prevState.player1.power).toFixed(1);
+                setBeatColor('p1-color');
                 setActivePlayer('p1');
                 setTurnIndicator(`Player 1 powers up!`, 'p1-turn');
                 setPlayerAction('p1', `Acquired +${gained} power!`);
@@ -750,10 +834,12 @@
                 addTickerEntry(`P1 collected +${gained}!`, 'pickup-p1');
                 pulseCard('p1');
                 await new Promise(r => setTimeout(r, BEAT * 4));
+                setPlayerAction('p1', '');
             }
 
             if (state.player2.power > prevState.player2.power) {
                 const gained = (state.player2.power - prevState.player2.power).toFixed(1);
+                setBeatColor('p2-color');
                 setActivePlayer('p2');
                 setTurnIndicator(`Player 2 powers up!`, 'p2-turn');
                 setPlayerAction('p2', `Acquired +${gained} power!`);
@@ -761,6 +847,7 @@
                 addTickerEntry(`P2 collected +${gained}!`, 'pickup-p2');
                 pulseCard('p2');
                 await new Promise(r => setTimeout(r, BEAT * 4));
+                setPlayerAction('p2', '');
             }
 
             // Update collected objects
@@ -793,6 +880,7 @@
             sounds.start();
             await showScene('FIGHT!', 'Race for power', BEAT * 4);  // 4 beats
 
+            startBeat();
             document.getElementById('status').textContent = '';
             addTickerEntry('Game started!', 'start');
 
@@ -801,6 +889,7 @@
 
                 // Check for clash/destroy
                 if (state.winner) {
+                    stopBeat();
                     const loser = state.winner === 'player1' ? 'p2' : 'p1';
                     const winnerName = state.winner === 'player1' ? 'Player 1' : 'Player 2';
                     const loserName = loser === 'p1' ? 'Player 1' : 'Player 2';
@@ -816,10 +905,13 @@
                 }
 
                 // Pause between turns (2 beats)
+                setBeatColor('');
+                setActivePlayer(null);
                 setTurnIndicator(`End of turn ${moveCount}`);
                 await new Promise(r => setTimeout(r, BEAT * 2));
             }
 
+            stopBeat();
             const data = gameBattle();
             const status = document.getElementById('status');
 
@@ -849,6 +941,7 @@
         async function reset() {
             running = false;
             moveCount = 0;
+            stopBeat();
             hideWinModal();
             state = gameReset();
             allObjects = state.objects.map(o => ({...o, collected: false}));
