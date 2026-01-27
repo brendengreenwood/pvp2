@@ -130,6 +130,18 @@
             border-left: 3px solid #4a4;
             background: #232;
         }
+        .ticker-entry.skill-p1 {
+            color: #4af;
+            background: #1a2a3a;
+            border-left: 3px solid #ff0;
+            font-weight: bold;
+        }
+        .ticker-entry.skill-p2 {
+            color: #f4a;
+            background: #3a2a2a;
+            border-left: 3px solid #ff0;
+            font-weight: bold;
+        }
         .player-card.destroyed {
             opacity: 0.2;
             border-color: #333 !important;
@@ -630,10 +642,19 @@
             for (const obj of objects) {
                 const dist = Math.abs(player.x - obj.x) + Math.abs(player.y - obj.y);
                 if (obj.held_by === null && dist <= range && player.z === obj.z) {
+                    // Track magnetic grab from distance
+                    if (dist === 1 && hasSkill(player, 'magnetic')) {
+                        skillEvents.push({ player: playerId, skill: 'magnetic', msg: `Magnetic pull! Grabbed ${obj.value} from afar` });
+                    }
                     obj.held_by = playerId;
                     // Greedy skill: +25% power
-                    const bonus = hasSkill(player, 'greedy') ? 1.25 : 1.0;
-                    player.power += obj.value * bonus;
+                    if (hasSkill(player, 'greedy')) {
+                        const bonus = obj.value * 0.25;
+                        player.power += obj.value + bonus;
+                        skillEvents.push({ player: playerId, skill: 'greedy', msg: `Greedy! +${bonus.toFixed(2)} bonus power` });
+                    } else {
+                        player.power += obj.value;
+                    }
                 }
             }
         }
@@ -658,6 +679,7 @@
         let running = false;
         let moveCount = 0;
         let allObjects = [];
+        let skillEvents = []; // Track skill activations this turn
 
         function getState() {
             const unclaimed = objects.filter(o => o.held_by === null);
@@ -667,23 +689,35 @@
                 objects: unclaimed.map(o => ({ x: o.x, y: o.y, z: o.z, value: o.value })),
                 game_over: gameWinner !== null || unclaimed.length === 0,
                 winner: gameWinner,
-                clash: player1.x === player2.x && player1.y === player2.y
+                clash: player1.x === player2.x && player1.y === player2.y,
+                skillEvents: [...skillEvents]
             };
         }
 
         function gameStep() {
             if (gameWinner) return getState();
+            skillEvents = []; // Clear events from last turn
 
             // Find targets
             const target1 = findBestTarget(player1, player2, objects);
             const target2 = findBestTarget(player2, player1, objects);
 
+            // Track if hunting due to Hunter skill
+            if (hasSkill(player1, 'hunter') && player1.power >= player2.power && player1.power > 0 && target1.type === 'player') {
+                skillEvents.push({ player: 'p1', skill: 'hunter', msg: 'Hunter instinct! Attacks at equal power' });
+            }
+            if (hasSkill(player2, 'hunter') && player2.power >= player1.power && player2.power > 0 && target2.type === 'player') {
+                skillEvents.push({ player: 'p2', skill: 'hunter', msg: 'Hunter instinct! Attacks at equal power' });
+            }
+
             // Swift skill: 70% chance to move first (otherwise 50/50)
             let p1First;
             if (hasSkill(player1, 'swift') && !hasSkill(player2, 'swift')) {
                 p1First = Math.random() < 0.7;
+                if (p1First) skillEvents.push({ player: 'p1', skill: 'swift', msg: 'Swift! Moves first' });
             } else if (hasSkill(player2, 'swift') && !hasSkill(player1, 'swift')) {
                 p1First = Math.random() < 0.3;
+                if (!p1First) skillEvents.push({ player: 'p2', skill: 'swift', msg: 'Swift! Moves first' });
             } else {
                 p1First = Math.random() < 0.5;
             }
@@ -867,6 +901,12 @@
 
             // Execute the step
             state = gameStep();
+
+            // === SHOW SKILL ACTIVATIONS ===
+            for (const evt of state.skillEvents) {
+                const icon = SKILLS[evt.skill].icon;
+                addTickerEntry(`${icon} ${evt.msg}`, `skill-${evt.player}`, evt.player);
+            }
 
             const p1Moved = prevState.player1.x !== state.player1.x || prevState.player1.y !== state.player1.y;
             const p2Moved = prevState.player2.x !== state.player2.x || prevState.player2.y !== state.player2.y;
