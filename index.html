@@ -74,6 +74,9 @@
         .player-card .power { font-size: 36px; font-weight: bold; transition: all 0.3s ease; }
         .player-card .power.grow { animation: powerGrow 0.8s ease; }
         .player-card .pos { color: #888; font-size: 12px; }
+        .player-card .skill { font-size: 14px; margin-top: 8px; padding: 6px 10px; background: #333; border-radius: 6px; display: inline-block; }
+        .player-card .skill .icon { margin-right: 5px; }
+        .player-card .skill-desc { font-size: 10px; color: #888; margin-top: 4px; }
         .player-card .action { font-size: 12px; color: #aaa; margin-top: 10px; min-height: 18px; font-style: italic; }
 
         /* Power-up cards */
@@ -315,6 +318,8 @@
             <h3 class="player1"><span class="status-dot"></span> Player 1</h3>
             <div class="power player1" id="p1power">0.0</div>
             <div class="pos" id="p1pos">(0, 0)</div>
+            <div class="skill" id="p1skill"></div>
+            <div class="skill-desc" id="p1skill-desc"></div>
             <div class="action" id="p1action"></div>
         </div>
         <div class="ticker" id="ticker-p1">
@@ -351,6 +356,8 @@
             <h3 class="player2"><span class="status-dot"></span> Player 2</h3>
             <div class="power player2" id="p2power">0.0</div>
             <div class="pos" id="p2pos">(10, 10)</div>
+            <div class="skill" id="p2skill"></div>
+            <div class="skill-desc" id="p2skill-desc"></div>
             <div class="action" id="p2action"></div>
         </div>
         <div class="ticker" id="ticker-p2">
@@ -473,6 +480,51 @@
             return Math.floor(Math.random() * (max - min + 1)) + min;
         }
 
+        // ===== SKILLS SYSTEM =====
+        const SKILLS = {
+            swift: {
+                name: 'Swift',
+                desc: '70% chance to move first',
+                icon: '⚡'
+            },
+            magnetic: {
+                name: 'Magnetic',
+                desc: 'Grab power-ups from 1 cell away',
+                icon: '🧲'
+            },
+            greedy: {
+                name: 'Greedy',
+                desc: '+25% power from pickups',
+                icon: '💰'
+            },
+            hunter: {
+                name: 'Hunter',
+                desc: 'Hunts at equal power',
+                icon: '🎯'
+            },
+            scout: {
+                name: 'Scout',
+                desc: 'Values distant power-ups more',
+                icon: '👁️'
+            }
+        };
+
+        function assignSkills() {
+            const skillKeys = Object.keys(SKILLS);
+            // Each player gets 1 random skill
+            const p1Skill = skillKeys[randInt(0, skillKeys.length - 1)];
+            let p2Skill = skillKeys[randInt(0, skillKeys.length - 1)];
+            // Ensure different skills
+            while (p2Skill === p1Skill) {
+                p2Skill = skillKeys[randInt(0, skillKeys.length - 1)];
+            }
+            return { p1: [p1Skill], p2: [p2Skill] };
+        }
+
+        function hasSkill(player, skill) {
+            return player.skills && player.skills.includes(skill);
+        }
+
         // Random position avoiding edges and other positions
         function randPos(avoid = [], minDist = 2) {
             let x, y, tries = 0;
@@ -506,8 +558,8 @@
             return objs;
         }
 
-        function createPlayer(x, y) {
-            return { x, y, z: 0, power: 0 };
+        function createPlayer(x, y, skills = []) {
+            return { x, y, z: 0, power: 0, skills };
         }
 
         // Spawn players in opposite corners (randomly chosen)
@@ -540,8 +592,11 @@
         function findBestTarget(player, other, objects) {
             const unclaimed = objects.filter(o => o.held_by === null);
 
-            // If stronger, hunt the other player
-            if (player.power > other.power) {
+            // Hunter skill: hunt at equal power too
+            const huntThreshold = hasSkill(player, 'hunter') ? 0 : 0.01;
+
+            // If stronger (or equal with hunter skill), hunt the other player
+            if (player.power > other.power || (hasSkill(player, 'hunter') && player.power >= other.power && player.power > 0)) {
                 return { type: 'player', x: other.x, y: other.y };
             }
 
@@ -551,7 +606,9 @@
             for (const obj of unclaimed) {
                 let dist = Math.abs(player.x - obj.x) + Math.abs(player.y - obj.y);
                 if (dist === 0) dist = 0.1;
-                const score = obj.value / dist;
+                // Scout skill: values distant power-ups more (distance penalty reduced)
+                const effectiveDist = hasSkill(player, 'scout') ? Math.sqrt(dist) : dist;
+                const score = obj.value / effectiveDist;
                 if (score > bestScore) {
                     bestScore = score;
                     best = obj;
@@ -567,10 +624,16 @@
         }
 
         function tryPickup(player, objects, playerId) {
+            // Magnetic skill: can grab from 1 cell away
+            const range = hasSkill(player, 'magnetic') ? 1 : 0;
+
             for (const obj of objects) {
-                if (obj.held_by === null && player.x === obj.x && player.y === obj.y && player.z === obj.z) {
+                const dist = Math.abs(player.x - obj.x) + Math.abs(player.y - obj.y);
+                if (obj.held_by === null && dist <= range && player.z === obj.z) {
                     obj.held_by = playerId;
-                    player.power += obj.value;
+                    // Greedy skill: +25% power
+                    const bonus = hasSkill(player, 'greedy') ? 1.25 : 1.0;
+                    player.power += obj.value * bonus;
                 }
             }
         }
@@ -615,8 +678,15 @@
             const target1 = findBestTarget(player1, player2, objects);
             const target2 = findBestTarget(player2, player1, objects);
 
-            // Random initiative: who moves first this turn
-            const p1First = Math.random() < 0.5;
+            // Swift skill: 70% chance to move first (otherwise 50/50)
+            let p1First;
+            if (hasSkill(player1, 'swift') && !hasSkill(player2, 'swift')) {
+                p1First = Math.random() < 0.7;
+            } else if (hasSkill(player2, 'swift') && !hasSkill(player1, 'swift')) {
+                p1First = Math.random() < 0.3;
+            } else {
+                p1First = Math.random() < 0.5;
+            }
 
             if (p1First) {
                 stepToward(player1, target1.x, target1.y);
@@ -626,8 +696,17 @@
                 stepToward(player1, target1.x, target1.y);
             }
 
-            // Random pickup order too
-            if (Math.random() < 0.5) {
+            // Swift also affects pickup order
+            let p1PickFirst;
+            if (hasSkill(player1, 'swift') && !hasSkill(player2, 'swift')) {
+                p1PickFirst = Math.random() < 0.7;
+            } else if (hasSkill(player2, 'swift') && !hasSkill(player1, 'swift')) {
+                p1PickFirst = Math.random() < 0.3;
+            } else {
+                p1PickFirst = Math.random() < 0.5;
+            }
+
+            if (p1PickFirst) {
                 tryPickup(player1, objects, 'p1');
                 tryPickup(player2, objects, 'p2');
             } else {
@@ -643,8 +722,9 @@
 
         function gameReset() {
             const spawns = spawnPlayers();
-            player1 = createPlayer(spawns.p1.x, spawns.p1.y);
-            player2 = createPlayer(spawns.p2.x, spawns.p2.y);
+            const skills = assignSkills();
+            player1 = createPlayer(spawns.p1.x, spawns.p1.y, skills.p1);
+            player2 = createPlayer(spawns.p2.x, spawns.p2.y, skills.p2);
             objects = createInitialObjects();
             gameWinner = null;
             return getState();
@@ -962,6 +1042,18 @@
             document.getElementById('p2power').textContent = state.player2.power.toFixed(1);
             document.getElementById('p1pos').textContent = `(${state.player1.x}, ${state.player1.y})`;
             document.getElementById('p2pos').textContent = `(${state.player2.x}, ${state.player2.y})`;
+
+            // Show skills
+            if (player1.skills && player1.skills.length > 0) {
+                const skill = SKILLS[player1.skills[0]];
+                document.getElementById('p1skill').innerHTML = `<span class="icon">${skill.icon}</span>${skill.name}`;
+                document.getElementById('p1skill-desc').textContent = skill.desc;
+            }
+            if (player2.skills && player2.skills.length > 0) {
+                const skill = SKILLS[player2.skills[0]];
+                document.getElementById('p2skill').innerHTML = `<span class="icon">${skill.icon}</span>${skill.name}`;
+                document.getElementById('p2skill-desc').textContent = skill.desc;
+            }
 
             const powerupList = document.getElementById('powerup-list');
             powerupList.innerHTML = '';
