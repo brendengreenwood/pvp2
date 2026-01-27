@@ -3,9 +3,10 @@
 <head>
     <title>PvP Game - 1 beats 0</title>
     <style>
-        body { font-family: monospace; background: #111; color: #fff; padding: 20px; display: flex; gap: 40px; }
-        .game-area { flex: 1; }
-        .sidebar { width: 300px; }
+        body { font-family: monospace; background: #111; color: #fff; padding: 20px; display: flex; gap: 30px; justify-content: center; }
+        .player-panel { width: 220px; }
+        .game-area { display: flex; flex-direction: column; align-items: center; }
+        .bottom-bar { width: 100%; max-width: 500px; margin-top: 20px; }
 
         #grid { display: grid; grid-template-columns: repeat(11, 40px); gap: 2px; margin: 20px 0; }
         .cell { width: 40px; height: 40px; background: #333; display: flex; align-items: center; justify-content: center; font-size: 14px; transition: all 0.4s ease; position: relative; }
@@ -38,7 +39,7 @@
         #turn-indicator.thinking { border-color: #888; animation: thinkingPulse 0.8s infinite; }
 
         /* Player cards */
-        .player-card { background: #222; border: 2px solid #444; border-radius: 8px; padding: 15px; margin-bottom: 15px; transition: all 0.4s ease; }
+        .player-card { background: #222; border: 2px solid #444; border-radius: 8px; padding: 20px; transition: all 0.4s ease; text-align: center; }
         .player-card.p1 { border-color: #4af; }
         .player-card.p2 { border-color: #f4a; }
         .player-card.active { transform: scale(1.03); }
@@ -63,7 +64,7 @@
         .powerup.collected { opacity: 0.3; border-color: #333; transform: scale(0.85); }
 
         /* Ticker */
-        .ticker { background: #1a1a1a; border: 1px solid #333; border-radius: 8px; padding: 10px; height: 180px; overflow-y: auto; }
+        .ticker { background: #1a1a1a; border: 1px solid #333; border-radius: 8px; padding: 10px; height: 250px; overflow-y: auto; margin-top: 15px; }
         .ticker h3 { margin: 0 0 10px 0; color: #888; font-size: 12px; }
         .ticker-entry {
             font-size: 12px;
@@ -202,41 +203,47 @@
         <div id="scene-sub"></div>
     </div>
 
-    <div class="game-area">
-        <h1>PvP Game: Biggest Number Wins</h1>
-        <div id="grid"></div>
-        <div id="status"></div>
-        <div>
-            <button id="play" onclick="play()">PLAY</button>
-            <button onclick="reset()">RESET</button>
-        </div>
-    </div>
-
-    <div class="sidebar">
-        <div id="turn-indicator">Press PLAY to start</div>
-
+    <!-- Player 1 Panel (Left) -->
+    <div class="player-panel">
         <div class="player-card p1" id="card-p1">
             <h3 class="player1"><span class="status-dot"></span> Player 1</h3>
             <div class="power player1" id="p1power">0.0</div>
             <div class="pos" id="p1pos">(0, 0)</div>
             <div class="action" id="p1action"></div>
         </div>
+        <div class="ticker" id="ticker-p1">
+            <h3>P1 LOG</h3>
+            <div id="ticker-entries-p1"></div>
+        </div>
+    </div>
 
+    <!-- Game Area (Center) -->
+    <div class="game-area">
+        <h1>PvP Game</h1>
+        <div id="turn-indicator">Press PLAY to start</div>
+        <div id="grid"></div>
+        <div id="status"></div>
+        <div>
+            <button id="play" onclick="play()">PLAY</button>
+            <button onclick="reset()">RESET</button>
+        </div>
+        <div class="powerups">
+            <h3>Power-Ups</h3>
+            <div class="powerup-list" id="powerup-list"></div>
+        </div>
+    </div>
+
+    <!-- Player 2 Panel (Right) -->
+    <div class="player-panel">
         <div class="player-card p2" id="card-p2">
             <h3 class="player2"><span class="status-dot"></span> Player 2</h3>
             <div class="power player2" id="p2power">0.0</div>
             <div class="pos" id="p2pos">(10, 10)</div>
             <div class="action" id="p2action"></div>
         </div>
-
-        <div class="powerups">
-            <h3>Power-Ups</h3>
-            <div class="powerup-list" id="powerup-list"></div>
-        </div>
-
-        <div class="ticker" id="ticker">
-            <h3>MOVE LOG</h3>
-            <div id="ticker-entries"></div>
+        <div class="ticker" id="ticker-p2">
+            <h3>P2 LOG</h3>
+            <div id="ticker-entries-p2"></div>
         </div>
     </div>
 
@@ -341,8 +348,25 @@
             document.getElementById('card-p2').classList.toggle('active', player === 'p2' || player === 'both');
         }
 
-        function addTickerEntry(text, className = '') {
-            const entries = document.getElementById('ticker-entries');
+        function addTickerEntry(text, className = '', player = null) {
+            // Determine which ticker to use based on className or player param
+            let tickerId = 'ticker-entries-p1';  // default
+            if (className.includes('p2') || player === 'p2') {
+                tickerId = 'ticker-entries-p2';
+            } else if (className.includes('p1') || player === 'p1') {
+                tickerId = 'ticker-entries-p1';
+            } else {
+                // For battle/start entries, add to both
+                ['ticker-entries-p1', 'ticker-entries-p2'].forEach(id => {
+                    const entries = document.getElementById(id);
+                    const entry = document.createElement('div');
+                    entry.className = 'ticker-entry ' + className;
+                    entry.innerHTML = `<span class="move-num">#${moveCount}</span>${text}`;
+                    entries.insertBefore(entry, entries.firstChild);
+                });
+                return;
+            }
+            const entries = document.getElementById(tickerId);
             const entry = document.createElement('div');
             entry.className = 'ticker-entry ' + className;
             entry.innerHTML = `<span class="move-num">#${moveCount}</span>${text}`;
@@ -519,7 +543,8 @@
             state = await res.json();
             allObjects = state.objects.map(o => ({...o, collected: false}));
             document.getElementById('status').textContent = '';
-            document.getElementById('ticker-entries').innerHTML = '';
+            document.getElementById('ticker-entries-p1').innerHTML = '';
+            document.getElementById('ticker-entries-p2').innerHTML = '';
             document.getElementById('play').disabled = false;
             document.getElementById('card-p1').classList.remove('destroyed', 'active');
             document.getElementById('card-p2').classList.remove('destroyed', 'active');
