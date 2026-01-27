@@ -195,12 +195,96 @@
             from { opacity: 0; transform: scale(0.5) translateY(20px); }
             to { opacity: 1; transform: scale(1) translateY(0); }
         }
+
+        /* Win Modal */
+        #win-modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.85);
+            z-index: 200;
+            justify-content: center;
+            align-items: center;
+        }
+        #win-modal.show { display: flex; }
+        .modal-content {
+            background: linear-gradient(135deg, #1a1a2e, #16213e);
+            border: 3px solid #4af;
+            border-radius: 20px;
+            padding: 40px 60px;
+            text-align: center;
+            animation: modalBounce 0.6s ease;
+            box-shadow: 0 0 60px rgba(68, 170, 255, 0.4);
+        }
+        .modal-content.p2-wins {
+            border-color: #f4a;
+            box-shadow: 0 0 60px rgba(255, 68, 170, 0.4);
+        }
+        .modal-content.tie {
+            border-color: #888;
+            box-shadow: 0 0 60px rgba(136, 136, 136, 0.4);
+        }
+        .modal-emoji {
+            font-size: 80px;
+            margin-bottom: 20px;
+            animation: bounce 1s ease infinite;
+        }
+        .modal-title {
+            font-size: 42px;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }
+        .modal-subtitle {
+            font-size: 24px;
+            color: #888;
+            margin-bottom: 30px;
+        }
+        .modal-score {
+            font-size: 32px;
+            margin-bottom: 30px;
+        }
+        .modal-score .p1-score { color: #4af; }
+        .modal-score .p2-score { color: #f4a; }
+        .play-again-btn {
+            background: linear-gradient(135deg, #4a4, #2a2);
+            border: none;
+            color: #fff;
+            padding: 20px 50px;
+            font-size: 24px;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-family: monospace;
+        }
+        .play-again-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 30px rgba(68, 255, 68, 0.5);
+        }
+        @keyframes modalBounce {
+            0% { transform: scale(0.3); opacity: 0; }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
     </style>
 </head>
 <body>
     <div id="scene-overlay">
         <div id="scene-text"></div>
         <div id="scene-sub"></div>
+    </div>
+
+    <div id="win-modal">
+        <div class="modal-content" id="modal-content">
+            <div class="modal-emoji" id="modal-emoji"></div>
+            <div class="modal-title" id="modal-title"></div>
+            <div class="modal-subtitle" id="modal-subtitle"></div>
+            <div class="modal-score" id="modal-score"></div>
+            <button class="play-again-btn" onclick="playAgain()">PLAY AGAIN</button>
+        </div>
     </div>
 
     <!-- Player 1 Panel (Left) -->
@@ -331,6 +415,46 @@
             overlay.classList.add('show');
             await new Promise(r => setTimeout(r, duration));
             overlay.classList.remove('show');
+        }
+
+        function showWinModal(winner, p1Power, p2Power) {
+            const modal = document.getElementById('win-modal');
+            const content = document.getElementById('modal-content');
+            const emoji = document.getElementById('modal-emoji');
+            const title = document.getElementById('modal-title');
+            const subtitle = document.getElementById('modal-subtitle');
+            const score = document.getElementById('modal-score');
+
+            content.classList.remove('p2-wins', 'tie');
+
+            if (winner === 'tie') {
+                emoji.textContent = '🤝';
+                title.innerHTML = "IT'S A TIE!";
+                subtitle.textContent = 'What are the odds?!';
+                content.classList.add('tie');
+            } else if (winner === 'player1') {
+                emoji.textContent = '🎉';
+                title.innerHTML = '<span class="player1">PLAYER 1</span> WINS!';
+                subtitle.textContent = 'Yayyy! Victory is yours!';
+            } else {
+                emoji.textContent = '🎊';
+                title.innerHTML = '<span class="player2">PLAYER 2</span> WINS!';
+                subtitle.textContent = 'Woohoo! Champion!';
+                content.classList.add('p2-wins');
+            }
+
+            score.innerHTML = `<span class="p1-score">${p1Power}</span> vs <span class="p2-score">${p2Power}</span>`;
+            modal.classList.add('show');
+        }
+
+        function hideWinModal() {
+            document.getElementById('win-modal').classList.remove('show');
+        }
+
+        async function playAgain() {
+            hideWinModal();
+            await reset();
+            play();
         }
 
         function setTurnIndicator(text, className = '') {
@@ -520,15 +644,18 @@
                 await showScene('TIE!', `Both have ${data.p1_power} power`, BEAT * 4);
                 status.textContent = `TIE! (${data.p1_power} vs ${data.p2_power})`;
                 addTickerEntry(`TIE! Both have ${data.p1_power}`, 'battle');
+                sounds.win();
+                showWinModal('tie', data.p1_power, data.p2_power);
             } else {
                 const winner = data.result === 'player1' ? 'Player 1' : 'Player 2';
                 if (!state.winner) {
                     await showScene('BATTLE!', `${data.p1_power} vs ${data.p2_power}`, BEAT * 3);
                 }
                 sounds.win();
-                await showScene(`${winner.toUpperCase()} WINS!`, `${data.p1_power} vs ${data.p2_power}`, BEAT * 5);
+                await showScene(`${winner.toUpperCase()} WINS!`, `${data.p1_power} vs ${data.p2_power}`, BEAT * 3);
                 status.textContent = `${winner} WINS! (${data.p1_power} vs ${data.p2_power})`;
                 addTickerEntry(`${winner.toUpperCase()} WINS!`, 'battle');
+                showWinModal(data.result, data.p1_power, data.p2_power);
             }
 
             setTurnIndicator('Game Over');
@@ -539,6 +666,7 @@
         async function reset() {
             running = false;
             moveCount = 0;
+            hideWinModal();
             const res = await fetch('/reset', {method: 'POST'});
             state = await res.json();
             allObjects = state.objects.map(o => ({...o, collected: false}));
