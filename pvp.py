@@ -37,11 +37,15 @@ def hex_neighbors(x, y):
 
 
 class Object:
-    def __init__(self, x=0, y=0, z=0, value=1):
+    def __init__(self, x=0, y=0, z=0, value=1, name="Power Orb", icon="🔮",
+                 buff_key=None):
         self.x = x
         self.y = y
         self.z = z
         self.value = value
+        self.name = name
+        self.icon = icon
+        self.buff_key = buff_key  # e.g. "ignite", "amplify", "siphon", ...
         self.held_by = None
 
 
@@ -59,6 +63,17 @@ class Player:
         self.hp = MAX_HP
         self.max_hp = MAX_HP
         self.cooldown = 0  # turns until next special action
+        self.rooted_turns = 0  # turns remaining where movement is prevented
+        # Buff system
+        self.buffs = []       # list of {"key", "name", "icon", "turns"} dicts
+        self.bonus_speed = 0  # extra movement hexes
+        self.dmg_mult = 1.0   # damage multiplier
+        self.dr_mult = 1.0    # damage reduction multiplier (< 1 = take less)
+        self.has_phase = False # one-time dodge shield
+        self.burn_dmg = 0.0   # burn DoT applied per attack
+        self.lifesteal = 0.0  # fraction of damage healed
+        self.splash_dmg = 0.0 # splash damage to adjacent hexes
+        self.slow_chance = 0.0 # chance to slow opponent per attack
 
     def move(self, x, y, z=0):
         self.x = x
@@ -69,6 +84,56 @@ class Player:
         if obj.held_by is None and self.x == obj.x and self.y == obj.y and self.z == obj.z:
             obj.held_by = self
             self.power += obj.value
+            if obj.buff_key:
+                self._apply_buff(obj)
+
+    def _apply_buff(self, obj):
+        """Apply the power-up's unique buff effect."""
+        key = obj.buff_key
+        buff = {"key": key, "name": obj.name, "icon": obj.icon, "turns": -1}
+
+        if key == "ignite":
+            self.burn_dmg += 0.5
+        elif key == "amplify":
+            self.dmg_mult += 0.3
+        elif key == "siphon":
+            self.lifesteal += 0.25
+        elif key == "haste":
+            self.bonus_speed += 1
+        elif key == "fortify":
+            self.hp = min(self.hp + 2, self.max_hp + 1)
+            self.max_hp += 1
+        elif key == "chill":
+            self.slow_chance += 0.4
+        elif key == "phase":
+            self.has_phase = True
+            buff["turns"] = 1  # consumed on use, but visually show as active
+        elif key == "radiance":
+            self.splash_dmg += 0.5
+        elif key == "ghost_step":
+            self.bonus_speed += 1
+            buff["turns"] = 3
+        elif key == "dragonhide":
+            self.dr_mult *= 0.75
+
+        self.buffs.append(buff)
+
+    def tick_buffs(self):
+        """Decrement timed buffs. Remove expired ones and undo their effects."""
+        still_active = []
+        for b in self.buffs:
+            if b["turns"] > 0:
+                b["turns"] -= 1
+            if b["turns"] == 0:
+                # Expired — reverse the effect
+                if b["key"] == "ghost_step":
+                    self.bonus_speed = max(0, self.bonus_speed - 1)
+            else:
+                still_active.append(b)
+        self.buffs = still_active
+
+    def has_buff(self, key):
+        return any(b["key"] == key for b in self.buffs)
 
     def dist_to(self, other) -> int:
         return hex_distance(self.x, self.y, other.x, other.y)
@@ -79,6 +144,9 @@ class Player:
     def tick_cooldown(self):
         if self.cooldown > 0:
             self.cooldown -= 1
+        if self.rooted_turns > 0:
+            self.rooted_turns -= 1
+        self.tick_buffs()
 
     def take_damage(self, amount: float):
         self.hp = max(0, self.hp - amount)
@@ -88,21 +156,32 @@ class Warrior(Player):
     class_name = "warrior"
     attack_range = 1
     icon = "⚔"
-    leap_range = 3            # max hex distance the warrior can jump
+    leap_range = 4            # max hex distance the warrior can jump
     leap_radius = 1           # shockwave radius (hex) around landing hex
-    leap_cooldown = 4
+    leap_cooldown = 2
 
     def leap_damage(self) -> float:
-        return 1.5 + self.power * 0.7
+        return 2.0 + self.power * 0.8
 
 
 class Archer(Player):
     class_name = "archer"
     attack_range = 4
     icon = "🏹"
+    dodge_range = 2           # max hex distance the archer can dodge
+    dodge_cooldown = 3        # turns between reactions
+    dodge_cd_left = 0         # remaining cooldown
 
     def shot_damage(self) -> float:
         return 1 + self.power * 0.5
+
+    def tick_cooldown(self):
+        super().tick_cooldown()
+        if self.dodge_cd_left > 0:
+            self.dodge_cd_left -= 1
+
+    def can_dodge(self) -> bool:
+        return self.hp > 0 and self.dodge_cd_left == 0
 
 
 class Caster(Player):
@@ -112,8 +191,32 @@ class Caster(Player):
     spell_cooldown = 3
     icon = "🔮"
 
+    # Frost Nova — AoE root centered on self
+    nova_radius = 2         # hex distance from caster
+    nova_cooldown = 3       # turns to recharge
+    nova_cd_left = 0        # current cooldown remaining
+    root_duration = 1       # turns the target can't move
+
+    # Blink — short-range teleport escape
+    blink_range = 3         # max hex distance
+    blink_cooldown = 2
+    blink_cd_left = 0
+
     def spell_damage(self) -> float:
         return 2 + self.power
+
+    def tick_cooldown(self):
+        super().tick_cooldown()
+        if self.nova_cd_left > 0:
+            self.nova_cd_left -= 1
+        if self.blink_cd_left > 0:
+            self.blink_cd_left -= 1
+
+    def can_nova(self) -> bool:
+        return self.hp > 0 and self.nova_cd_left == 0
+
+    def can_blink(self) -> bool:
+        return self.hp > 0 and self.blink_cd_left == 0
 
 
 CLASSES = {

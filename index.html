@@ -1,8 +1,15 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
 <title>PvP Game — Class Wars</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/howler/2.2.4/howler.min.js"></script>`n<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
 <style>
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
@@ -149,6 +156,12 @@
   .pcard.p1 { border-color: #4af; }
   .pcard.p2 { border-color: #f4a; }
   .pcard.dead { opacity: 0.4; filter: grayscale(0.8); }
+  .pcard.rooted { box-shadow: 0 0 12px 2px #4488bb, inset 0 0 8px rgba(68,136,187,0.3); position: relative; }
+  .pcard.rooted::after { content: "\2744 ROOTED"; position: absolute; top: -18px; right: 8px; font-size: 11px; color: #88ccff; font-weight: bold; text-shadow: 0 0 6px #004488; }
+  .buff-row { display: flex; gap: 4px; padding: 2px 8px; flex-wrap: wrap; min-height: 22px; }
+  .buff-pill { display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px; border-radius: 8px; font-size: 11px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); color: #ddd; white-space: nowrap; animation: buffAppear 0.3s ease; }
+  .buff-pill .buff-icon { font-size: 13px; }
+  @keyframes buffAppear { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
   .pcard.thinking { box-shadow: 0 0 25px rgba(255,255,255,0.2); }
   .pcard.active-turn { transform: scale(1.04); }
   .pcard.p1.active-turn { box-shadow: 0 0 40px rgba(68,170,255,0.7); border-color: #6cf; background: #1a2f48; }
@@ -285,6 +298,12 @@
     border-color: #ff6;
     box-shadow: 0 0 10px rgba(255, 230, 80, 0.45);
   }
+  .ability.reaction { border-color: #58a6ff; }
+  .ability.reaction.cooling { border-color: #356; filter: saturate(0.6); }
+  .ability.reaction.ready {
+    border-color: #6cf;
+    box-shadow: 0 0 10px rgba(120, 200, 255, 0.45);
+  }
   .ability.dead { opacity: 0.35; filter: grayscale(0.8); }
   .ability-head {
     display: flex;
@@ -364,19 +383,34 @@
     padding: 8px;
     border-radius: 10px;
     border: 1px solid #2a2a36;
-    width: auto;
+    width: 100%;
     height: 100%;
     max-width: 100%;
     position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    overflow: hidden;
   }
   #board {
+    display: block;
+    width: 100%;
     height: 100%;
-    width: auto;
-    max-height: 100%;
   }
+  #floats {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .float-num {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    font-weight: 800;
+    font-size: 22px;
+    text-shadow: 0 2px 4px #000, 0 0 8px #000;
+    pointer-events: none;
+    will-change: transform, opacity;
+  }
+  .float-num.dmg { color: #ff5555; }
+  .float-num.power { color: #ffcc44; }
 
   .hex {
     fill: #222230;
@@ -591,7 +625,7 @@
     </div>
     <div id="grid-wrap">
       <div id="grid">
-        <svg id="board" xmlns="http://www.w3.org/2000/svg"><g id="hexes"></g><g id="tokens"></g><g id="fx"></g><g id="floats"></g></svg>
+        <canvas id="board"></canvas><div id="floats"></div>
       </div>
     </div>
     <div class="arena-footer">
@@ -703,7 +737,52 @@
     </div>
   </div>
 
-<script>
+<script type="module">
+import * as THREE from "three";
+
+// =========================================================================
+// SOUND SYSTEM — Howler.js manifest + play helper
+// Sounds: CC0 by Kenney (kenney.nl)
+// To add a new sound:
+//   1. Drop an .ogg file in /sounds/
+//   2. Add an entry to SOUNDS below
+//   3. Call sfx("your-key") anywhere in the code
+// =========================================================================
+const SOUNDS = {
+  "move":      { src: "/sounds/move.ogg",      tags: ["game", "movement"] },
+  "pickup":    { src: "/sounds/pickup.ogg",     tags: ["game", "powerup", "positive"] },
+  "hit":       { src: "/sounds/hit.ogg",        tags: ["game", "combat", "impact"] },
+  "clash":     { src: "/sounds/clash.ogg",      tags: ["game", "combat", "melee"] },
+  "arrow":     { src: "/sounds/arrow.ogg",      tags: ["game", "combat", "ranged"] },
+  "spell":     { src: "/sounds/spell.ogg",      tags: ["game", "combat", "magic"] },
+  "cast":      { src: "/sounds/cast.ogg",       tags: ["game", "combat", "windup"] },
+  "leap":      { src: "/sounds/leap.ogg",       tags: ["game", "combat", "warrior"] },
+  "shockwave": { src: "/sounds/shockwave.ogg",  tags: ["game", "combat", "aoe"] },
+  "dodge":     { src: "/sounds/dodge.ogg",      tags: ["game", "combat", "evasion"] },
+  "victory":   { src: "/sounds/victory.ogg",    tags: ["game", "ui", "fanfare"] },
+  "start":     { src: "/sounds/start.ogg",      tags: ["ui", "confirmation"] },
+  "click":     { src: "/sounds/click.ogg",      tags: ["ui", "button"] },
+  "turn":      { src: "/sounds/turn.ogg",       tags: ["game", "turn", "subtle"] },
+  "freeze":    { src: "/sounds/freeze.wav",    tags: ["game", "combat", "cc", "magic"] },
+  "blink":     { src: "/sounds/blink.wav",     tags: ["game", "combat", "escape", "magic"] },
+};
+
+const _sfxCache = {};
+let _sfxMuted = false;
+let _sfxVolume = 0.6;
+
+function sfx(key, opts) {
+  if (_sfxMuted) return;
+  const entry = SOUNDS[key];
+  if (!entry) { console.warn("sfx: unknown key", key); return; }
+  if (!_sfxCache[key]) _sfxCache[key] = new Howl({ src: [entry.src] });
+  const h = _sfxCache[key];
+  h.volume((opts?.volume ?? 1) * _sfxVolume);
+  if (opts?.rate) h.rate(opts.rate);
+  h.play();
+}
+
+
 const PUP_ICON = "\u{1F48E}";
 
 const PHASE = {
@@ -722,11 +801,13 @@ const PHASE = {
   clash: 800,
   turnEnd: 200,
   turnGap: 300,
+  reactStart: 200,
+  dodgeFlight: 350,
+  frostNova: 600,
+  rootHold: 400,
+  blink: 350,
 };
 
-const HEX_SIZE = 32;
-const HEX_W = HEX_SIZE * Math.sqrt(3);
-const HEX_H = HEX_SIZE * 1.5;
 
 let state = null;
 let playing = false;
@@ -737,198 +818,612 @@ let allInitialPups = null;
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const dur = ms => speedMul >= 999 ? 0 : ms / speedMul;
-const SVG_NS = "http://www.w3.org/2000/svg";
 
 async function api(path, opts) {
   const res = await fetch(path, opts);
   return res.json();
 }
 
-function hexCenter(x, y) {
+// =========================================================================
+// THREE.JS BOARD RENDERER
+// =========================================================================
+const HEX_R = 1.0;                       // hex radius in world units (pointy-top)
+const HEX_W = HEX_R * Math.sqrt(3);      // hex width (flat-to-flat)
+const HEX_H = HEX_R * 1.5;               // vertical step between rows
+
+const COLOR_P1 = 0x44aaff;
+const COLOR_P2 = 0xff44aa;
+const COLOR_TILE = 0x2a2a3a;
+const COLOR_TILE_OBJ = 0x3a3424;
+const COLOR_TILE_P1 = 0x1a4060;
+const COLOR_TILE_P2 = 0x60204a;
+const COLOR_TILE_BOTH = 0x6a3066;
+const COLOR_TILE_AOE_P1 = 0x2a5aa0;
+const COLOR_TILE_AOE_P2 = 0xa02a5a;
+const COLOR_TILE_SHOCK_P1 = 0x3060c0;
+const COLOR_TILE_SHOCK_P2 = 0xc03060;
+const COLOR_TILE_PICKUP = 0xaa8800;
+const COLOR_TILE_FROST_P1 = 0x2080cc;
+const COLOR_TILE_FROST_P2 = 0xcc2080;
+const COLOR_TILE_ROOTED = 0x4488bb;
+
+let scene, camera3, renderer, boardGroup, fxGroup;
+let tileMeshes = {};      // "x,y" -> {mesh, baseColor}
+let pickupMeshes = {};    // "x,y" -> Group
+let playerMeshes = {};    // "p1"/"p2" -> Group (token + label sprite)
+
+function hexCenter3(x, y) {
+  // Pointy-top, odd-r offset coords. World plane is XZ; Y is up.
   const offset = (y & 1) ? HEX_W / 2 : 0;
-  const cx = HEX_W / 2 + offset + x * HEX_W;
-  const cy = HEX_SIZE + y * HEX_H;
-  return { cx, cy };
+  const wx = offset + x * HEX_W - (HEX_W * (gridSize - 1) + HEX_W / 2) / 2;
+  const wz = y * HEX_H - (HEX_H * (gridSize - 1)) / 2;
+  return new THREE.Vector3(wx, 0, wz);
 }
 
-function hexPolygonPoints(cx, cy) {
-  const pts = [];
-  for (let k = 0; k < 6; k++) {
-    const ang = Math.PI / 180 * (60 * k - 30);
-    pts.push((cx + HEX_SIZE * Math.cos(ang)).toFixed(2) + "," + (cy + HEX_SIZE * Math.sin(ang)).toFixed(2));
+function makeHexMesh(color) {
+  // CylinderGeometry with 6 sides = hex prism. Default is flat-top; rotate Y by 30deg
+  // to get pointy-top oriented along +X/-X.
+  const geo = new THREE.CylinderGeometry(HEX_R, HEX_R, 0.2, 6, 1);
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.05, flatShading: true });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.rotation.y = Math.PI / 6; // pointy-top
+  // Subtle outline via edges
+  const edges = new THREE.EdgesGeometry(geo);
+  const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x121218, transparent: true, opacity: 0.7 }));
+  line.rotation.y = Math.PI / 6;
+  const group = new THREE.Group();
+  group.add(mesh);
+  group.add(line);
+  group.userData.surface = mesh;
+  return group;
+}
+
+function makePlayerMesh(who) {
+  const baseColor = who === "p1" ? COLOR_P1 : COLOR_P2;
+  const group = new THREE.Group();
+  // Body: low cylinder pedestal
+  const pedGeo = new THREE.CylinderGeometry(0.45, 0.55, 0.2, 16);
+  const pedMat = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.6, metalness: 0.2, emissive: baseColor, emissiveIntensity: 0.3 });
+  const ped = new THREE.Mesh(pedGeo, pedMat);
+  ped.position.y = 0.2;
+  group.add(ped);
+  // Crystal/pawn body (pointed cylinder)
+  const bodyGeo = new THREE.ConeGeometry(0.4, 1.0, 8);
+  const bodyMat = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.4, metalness: 0.4, emissive: baseColor, emissiveIntensity: 0.4, flatShading: true });
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  body.position.y = 0.85;
+  group.add(body);
+  // Floating emoji label as a sprite
+  const sprite = makeTextSprite("❓", 256);
+  sprite.position.y = 1.7;
+  sprite.scale.set(1.2, 1.2, 1);
+  group.add(sprite);
+  group.userData.body = body;
+  group.userData.pedestal = ped;
+  group.userData.baseColor = baseColor;
+  group.userData.label = sprite;
+  return group;
+}
+
+function makePickupMesh() {
+  const group = new THREE.Group();
+  const geo = new THREE.OctahedronGeometry(0.32, 0);
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffd24a, roughness: 0.25, metalness: 0.8, emissive: 0xffaa22, emissiveIntensity: 0.6 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.y = 0.5;
+  group.add(mesh);
+  group.userData.gem = mesh;
+  return group;
+}
+
+function makeTextSprite(text, sizePx) {
+  const canvas = document.createElement("canvas");
+  canvas.width = sizePx; canvas.height = sizePx;
+  const ctx = canvas.getContext("2d");
+  ctx.font = `${Math.floor(sizePx * 0.78)}px "Apple Color Emoji","Segoe UI Emoji",system-ui,sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, sizePx / 2, sizePx / 2);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+  return new THREE.Sprite(mat);
+}
+
+function setSpriteText(sprite, text) {
+  const canvas = sprite.material.map.image;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.font = `${Math.floor(canvas.width * 0.78)}px "Apple Color Emoji","Segoe UI Emoji",system-ui,sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+  sprite.material.map.needsUpdate = true;
+}
+
+function initThree() {
+  const canvas = $("board");
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x14141e);
+
+  camera3 = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+  // Tilted iso-ish view: behind and above, looking down at the board
+  camera3.position.set(0, 18, 18);
+  camera3.lookAt(0, 0, 0);
+
+  const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+  sun.position.set(8, 14, 6);
+  scene.add(sun);
+  const fill = new THREE.DirectionalLight(0x6688ff, 0.35);
+  fill.position.set(-6, 8, -4);
+  scene.add(fill);
+  scene.add(new THREE.AmbientLight(0x404060, 0.7));
+
+  boardGroup = new THREE.Group();
+  scene.add(boardGroup);
+  fxGroup = new THREE.Group();
+  scene.add(fxGroup);
+
+  resizeRenderer();
+  window.addEventListener("resize", resizeRenderer);
+  animate3();
+}
+
+function resizeRenderer() {
+  const canvas = $("board");
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (w === 0 || h === 0) { requestAnimationFrame(resizeRenderer); return; }
+  renderer.setSize(w, h, false);
+  camera3.aspect = w / h;
+  camera3.updateProjectionMatrix();
+}
+
+const animCallbacks = new Set();
+function animate3() {
+  requestAnimationFrame(animate3);
+  const now = performance.now();
+  for (const cb of [...animCallbacks]) {
+    if (cb(now)) animCallbacks.delete(cb);
   }
-  return pts.join(" ");
+  // Idle gem spin + icon bob
+  for (const key in pickupMeshes) {
+    const g = pickupMeshes[key];
+    // gem is inside a child group from makePickupMesh
+    const gemGroup = g.children[0];
+    if (gemGroup && gemGroup.userData.gem) {
+      gemGroup.userData.gem.rotation.y = now * 0.002;
+      gemGroup.userData.gem.position.y = 0.5 + Math.sin(now * 0.003 + g.position.x) * 0.08;
+    }
+    // Float the icon sprite too
+    if (g.userData.iconSprite) {
+      g.userData.iconSprite.position.y = 1.15 + Math.sin(now * 0.003 + g.position.x) * 0.08;
+    }
+  }
+  // Pulse player auras
+  for (const key in playerMeshes) {
+    const g = playerMeshes[key];
+    if (g.userData.aura && g.userData.aura.visible) {
+      const scale = 1.0 + Math.sin(now * 0.004) * 0.1;
+      g.userData.aura.scale.set(scale, scale, scale);
+    }
+  }
+  renderer.render(scene, camera3);
+}
+
+function tween(durationMs, onUpdate, easing) {
+  return new Promise(resolve => {
+    const start = performance.now();
+    const ease = easing || (t => t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2);
+    const cb = (now) => {
+      const t = Math.min(1, (now - start) / Math.max(durationMs, 1));
+      onUpdate(ease(t), t);
+      if (t >= 1) { resolve(); return true; }
+      return false;
+    };
+    animCallbacks.add(cb);
+  });
 }
 
 function buildGrid() {
-  const board = $("board");
-  const hexes = $("hexes");
-  const tokens = $("tokens");
-  const fx = $("fx");
-  const floats = $("floats");
-  hexes.innerHTML = "";
-  tokens.innerHTML = "";
-  fx.innerHTML = "";
-  floats.innerHTML = "";
-  const totalW = HEX_W * (gridSize + 0.5);
-  const totalH = HEX_H * (gridSize - 1) + HEX_SIZE * 2;
-  board.setAttribute("viewBox", `0 0 ${totalW} ${totalH}`);
-  board.setAttribute("preserveAspectRatio", "xMidYMid meet");
+  // Wipe everything
+  while (boardGroup.children.length) boardGroup.remove(boardGroup.children[0]);
+  while (fxGroup.children.length) fxGroup.remove(fxGroup.children[0]);
+  tileMeshes = {};
+  pickupMeshes = {};
+  playerMeshes = {};
+  $("floats").innerHTML = "";
+
   for (let y = 0; y < gridSize; y++) {
     for (let x = 0; x < gridSize; x++) {
-      const c = hexCenter(x, y);
-      const poly = document.createElementNS(SVG_NS, "polygon");
-      poly.setAttribute("points", hexPolygonPoints(c.cx, c.cy));
-      poly.setAttribute("class", "hex");
-      poly.id = `h-${x}-${y}`;
-      hexes.appendChild(poly);
+      const tile = makeHexMesh(COLOR_TILE);
+      const pos = hexCenter3(x, y);
+      tile.position.copy(pos);
+      tile.userData.x = x; tile.userData.y = y;
+      tile.userData.baseColor = COLOR_TILE;
+      boardGroup.add(tile);
+      tileMeshes[`${x},${y}`] = tile;
     }
   }
 }
 
-function makeTokenText(id, cls) {
-  const t = document.createElementNS(SVG_NS, "text");
-  t.setAttribute("class", `tile-label token ${cls}`);
-  t.setAttribute("font-size", HEX_SIZE * 1.0);
-  t.id = id;
-  return t;
+function setTileColor(x, y, color) {
+  const tile = tileMeshes[`${x},${y}`];
+  if (!tile) return;
+  tile.userData.surface.material.color.setHex(color);
 }
 
-function ensurePlayerToken(who, p) {
-  let tok = $(`tok-${who}`);
-  if (!tok) {
-    tok = makeTokenText(`tok-${who}`, who);
-    $("tokens").appendChild(tok);
+function setTileBase(x, y, color) {
+  const tile = tileMeshes[`${x},${y}`];
+  if (!tile) return;
+  tile.userData.baseColor = color;
+  tile.userData.surface.material.color.setHex(color);
+}
+
+function flashTile(x, y, color, ms) {
+  const tile = tileMeshes[`${x},${y}`];
+  if (!tile) return Promise.resolve();
+  setTileColor(x, y, color);
+  return tween(ms, t => {
+    const c1 = new THREE.Color(color);
+    const c2 = new THREE.Color(tile.userData.baseColor);
+    tile.userData.surface.material.color.copy(c1).lerp(c2, t);
+  });
+}
+
+function ensurePlayerMesh(who, p) {
+  let g = playerMeshes[who];
+  if (!g) {
+    g = makePlayerMesh(who);
+    boardGroup.add(g);
+    playerMeshes[who] = g;
   }
-  const c = hexCenter(p.x, p.y);
-  tok.setAttribute("x", 0);
-  tok.setAttribute("y", 0);
-  tok.setAttribute("transform", `translate(${c.cx} ${c.cy})`);
-  tok.textContent = p.hp > 0 ? p.icon : "\u{1F480}";
-  tok.style.opacity = p.hp > 0 ? 1 : 0.4;
+  const pos = hexCenter3(p.x, p.y);
+  g.position.set(pos.x, 0, pos.z);
+  setSpriteText(g.userData.label, p.hp > 0 ? p.icon : "\u{1F480}");
+  const alive = p.hp > 0;
+  g.userData.body.material.opacity = alive ? 1 : 0.4;
+  g.userData.body.material.transparent = !alive;
+  g.userData.pedestal.material.opacity = alive ? 1 : 0.4;
+  g.userData.pedestal.material.transparent = !alive;
+  // Buff aura glow
+  const buffs = p.buffs || [];
+  if (buffs.length > 0 && alive) {
+    if (!g.userData.aura) {
+      const auraGeo = new THREE.RingGeometry(0.5, 0.7, 32);
+      auraGeo.rotateX(-Math.PI / 2);
+      const auraMat = new THREE.MeshBasicMaterial({
+        color: who === "p1" ? 0x44aaff : 0xff44aa,
+        transparent: true, opacity: 0.4, side: THREE.DoubleSide
+      });
+      const aura = new THREE.Mesh(auraGeo, auraMat);
+      aura.position.y = 0.15;
+      g.add(aura);
+      g.userData.aura = aura;
+    }
+    // Pulse intensity based on number of buffs
+    const intensity = Math.min(0.8, 0.3 + buffs.length * 0.1);
+    g.userData.aura.material.opacity = intensity;
+    g.userData.aura.visible = true;
+  } else if (g.userData.aura) {
+    g.userData.aura.visible = false;
+  }
 }
 
 function renderBoard(s) {
-  document.querySelectorAll(".hex").forEach(h => { h.setAttribute("class", "hex"); });
-  const tokens = $("tokens");
-  tokens.querySelectorAll(".pup-token").forEach(n => n.remove());
-  for (const o of s.objects) {
-    const hex = $(`h-${o.x}-${o.y}`);
-    if (hex) hex.classList.add("has-obj");
-    const c = hexCenter(o.x, o.y);
-    const t = document.createElementNS(SVG_NS, "text");
-    t.setAttribute("class", "tile-label pup-token");
-    t.setAttribute("x", c.cx);
-    t.setAttribute("y", c.cy);
-    t.setAttribute("font-size", HEX_SIZE * 0.95);
-    t.textContent = PUP_ICON;
-    tokens.appendChild(t);
+  // Reset all tile colors
+  for (const key in tileMeshes) {
+    const [x, y] = key.split(",").map(Number);
+    setTileBase(x, y, COLOR_TILE);
   }
+  // Clear pickup meshes
+  for (const key in pickupMeshes) {
+    boardGroup.remove(pickupMeshes[key]);
+  }
+  pickupMeshes = {};
+
+  for (const o of s.objects) {
+    setTileBase(o.x, o.y, COLOR_TILE_OBJ);
+    const group = new THREE.Group();
+    // Floating gem
+    const gem = makePickupMesh();
+    group.add(gem);
+    // Emoji icon sprite above the gem
+    if (o.icon) {
+      const spr = makeTextSprite(o.icon, 128);
+      spr.scale.set(0.8, 0.8, 0.8);
+      spr.position.y = 1.15;
+      group.add(spr);
+      group.userData.iconSprite = spr;
+    }
+    const pos = hexCenter3(o.x, o.y);
+    group.position.copy(pos);
+    group.userData.name = o.name || "";
+    group.userData.buff_key = o.buff_key || "";
+    boardGroup.add(group);
+    pickupMeshes[`${o.x},${o.y}`] = group;
+  }
+
   const same = s.player1.x === s.player2.x && s.player1.y === s.player2.y;
   if (same) {
-    const h = $(`h-${s.player1.x}-${s.player1.y}`);
-    if (h) h.classList.add("both-here");
+    setTileBase(s.player1.x, s.player1.y, COLOR_TILE_BOTH);
   } else {
-    if (s.player1.hp > 0) {
-      const h1 = $(`h-${s.player1.x}-${s.player1.y}`); if (h1) h1.classList.add("p1-here");
-    }
-    if (s.player2.hp > 0) {
-      const h2 = $(`h-${s.player2.x}-${s.player2.y}`); if (h2) h2.classList.add("p2-here");
-    }
+    if (s.player1.hp > 0) setTileBase(s.player1.x, s.player1.y, COLOR_TILE_P1);
+    if (s.player2.hp > 0) setTileBase(s.player2.x, s.player2.y, COLOR_TILE_P2);
   }
-  ensurePlayerToken("p1", s.player1);
-  ensurePlayerToken("p2", s.player2);
+  ensurePlayerMesh("p1", s.player1);
+  ensurePlayerMesh("p2", s.player2);
 }
 
 function moveToken(who, fromXY, toXY, ms) {
-  return new Promise(resolve => {
-    const tok = $(`tok-${who}`);
-    if (!tok) return resolve();
-    const a = hexCenter(fromXY.x, fromXY.y);
-    const b = hexCenter(toXY.x, toXY.y);
-    const start = performance.now();
-    const total = Math.max(ms, 1);
-    function frame(now) {
-      const t = Math.min(1, (now - start) / total);
-      const e = t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2;
-      const x = a.cx + (b.cx - a.cx) * e;
-      const y = a.cy + (b.cy - a.cy) * e;
-      tok.setAttribute("transform", `translate(${x} ${y})`);
-      if (t < 1) requestAnimationFrame(frame); else resolve();
-    }
-    requestAnimationFrame(frame);
+  const g = playerMeshes[who];
+  if (!g) return Promise.resolve();
+  const a = hexCenter3(fromXY.x, fromXY.y);
+  const b = hexCenter3(toXY.x, toXY.y);
+  return tween(ms, t => {
+    g.position.x = a.x + (b.x - a.x) * t;
+    g.position.z = a.z + (b.z - a.z) * t;
   });
 }
 
 function leapToken(who, fromXY, toXY, ms) {
-  return new Promise(resolve => {
-    const tok = $(`tok-${who}`);
-    if (!tok) return resolve();
-    const a = hexCenter(fromXY.x, fromXY.y);
-    const b = hexCenter(toXY.x, toXY.y);
-    const start = performance.now();
-    const total = Math.max(ms, 1);
-    const dist = Math.hypot(b.cx - a.cx, b.cy - a.cy);
-    const peak = Math.max(40, dist * 0.55);
-    function frame(now) {
-      const t = Math.min(1, (now - start) / total);
-      const ease = t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2;
-      const x = a.cx + (b.cx - a.cx) * ease;
-      const ground = a.cy + (b.cy - a.cy) * ease;
-      const lift = 4 * t * (1 - t) * peak;
-      const scale = 1 + 4 * t * (1 - t) * 0.45;
-      tok.setAttribute("transform", `translate(${x} ${ground - lift}) scale(${scale.toFixed(3)})`);
-      if (t < 1) requestAnimationFrame(frame);
-      else { tok.setAttribute("transform", `translate(${b.cx} ${b.cy})`); resolve(); }
-    }
-    requestAnimationFrame(frame);
-  });
+  const g = playerMeshes[who];
+  if (!g) return Promise.resolve();
+  const a = hexCenter3(fromXY.x, fromXY.y);
+  const b = hexCenter3(toXY.x, toXY.y);
+  const dist = Math.hypot(b.x - a.x, b.z - a.z);
+  const peak = Math.max(2, dist * 0.6);
+  return tween(ms, (eased, raw) => {
+    g.position.x = a.x + (b.x - a.x) * eased;
+    g.position.z = a.z + (b.z - a.z) * eased;
+    g.position.y = 4 * raw * (1 - raw) * peak;
+    const s = 1 + 4 * raw * (1 - raw) * 0.3;
+    g.scale.set(s, s, s);
+  }).then(() => { g.position.y = 0; g.scale.set(1, 1, 1); });
 }
 
 function shockwaveRing(centerXY, owner, radiusHexes, ms) {
-  return new Promise(resolve => {
-    const fx = $("fx");
-    const c = hexCenter(centerXY.x, centerXY.y);
-    const color = owner === "p1" ? "#4af" : "#f4a";
-    const endR = HEX_W * (radiusHexes + 0.5);
-    const ring = document.createElementNS(SVG_NS, "circle");
-    ring.setAttribute("cx", c.cx); ring.setAttribute("cy", c.cy);
-    ring.setAttribute("r", 0);
-    ring.setAttribute("fill", "none");
-    ring.setAttribute("stroke", color);
-    ring.setAttribute("stroke-width", 5);
-    ring.style.filter = `drop-shadow(0 0 12px ${color})`;
-    fx.appendChild(ring);
-    const dust = document.createElementNS(SVG_NS, "circle");
-    dust.setAttribute("cx", c.cx); dust.setAttribute("cy", c.cy);
-    dust.setAttribute("r", endR * 0.5);
-    dust.setAttribute("fill", "#fff");
-    dust.setAttribute("opacity", 0);
-    fx.appendChild(dust);
-    const hexEls = [];
-    for (const h of hexesWithinRadius(centerXY.x, centerXY.y, radiusHexes)) {
-      const el = $(`h-${h.x}-${h.y}`);
-      if (el) { el.classList.add("shockwave-hit", owner); hexEls.push(el); }
+  const c = hexCenter3(centerXY.x, centerXY.y);
+  const color = owner === "p1" ? COLOR_P1 : COLOR_P2;
+  const endR = HEX_W * (radiusHexes + 0.5);
+
+  // Expanding ring on the ground
+  const ringGeo = new THREE.RingGeometry(0.05, 0.15, 48);
+  const ringMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(ringGeo, ringMat);
+  ring.position.set(c.x, 0.15, c.z);
+  ring.rotation.x = -Math.PI / 2;
+  fxGroup.add(ring);
+
+  // Central flash sphere
+  const flashGeo = new THREE.SphereGeometry(endR * 0.4, 16, 12);
+  const flashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.4 });
+  const flash = new THREE.Mesh(flashGeo, flashMat);
+  flash.position.set(c.x, 0.3, c.z);
+  fxGroup.add(flash);
+
+  // Highlight hexes within radius
+  const tiles = [];
+  for (const h of hexesWithinRadius(centerXY.x, centerXY.y, radiusHexes)) {
+    const t = tileMeshes[`${h.x},${h.y}`];
+    if (t) {
+      tiles.push(t);
+      t.userData.surface.material.color.setHex(owner === "p1" ? COLOR_TILE_SHOCK_P1 : COLOR_TILE_SHOCK_P2);
     }
-    const start = performance.now();
-    const total = Math.max(ms, 1);
-    function frame(now) {
-      const t = Math.min(1, (now - start) / total);
-      const eased = 1 - Math.pow(1 - t, 3);
-      ring.setAttribute("r", (endR * eased).toFixed(2));
-      ring.setAttribute("opacity", (1 - t).toFixed(2));
-      ring.setAttribute("stroke-width", (6 * (1 - t * 0.6)).toFixed(2));
-      dust.setAttribute("opacity", (0.35 * (1 - t)).toFixed(3));
-      if (t < 1) requestAnimationFrame(frame);
-      else {
-        ring.remove();
-        dust.remove();
-        for (const el of hexEls) el.classList.remove("shockwave-hit", owner);
-        resolve();
-      }
-    }
-    requestAnimationFrame(frame);
+  }
+
+  return tween(ms, (eased, raw) => {
+    const r = endR * eased;
+    ring.scale.set(r * 6.7, r * 6.7, 1); // ring base radius is 0.15, scale to fit endR
+    ring.material.opacity = (1 - raw) * 0.95;
+    flash.scale.setScalar(1 - raw * 0.6);
+    flash.material.opacity = (1 - raw) * 0.4;
+  }).then(() => {
+    fxGroup.remove(ring); ringGeo.dispose(); ringMat.dispose();
+    fxGroup.remove(flash); flashGeo.dispose(); flashMat.dispose();
+    for (const t of tiles) t.userData.surface.material.color.setHex(t.userData.baseColor);
   });
+}
+
+function spellAoeHighlight(centerXY, owner, radiusHexes, ms) {
+  const colorTile = owner === "p1" ? COLOR_TILE_AOE_P1 : COLOR_TILE_AOE_P2;
+  const tiles = [];
+  for (const h of hexesWithinRadius(centerXY.x, centerXY.y, radiusHexes)) {
+    const t = tileMeshes[`${h.x},${h.y}`];
+    if (t) { tiles.push(t); t.userData.surface.material.color.setHex(colorTile); }
+  }
+  return new Promise(r => setTimeout(() => {
+    for (const t of tiles) t.userData.surface.material.color.setHex(t.userData.baseColor);
+    r();
+  }, ms));
+}
+
+function pickupFlash(x, y, ms) {
+  return flashTile(x, y, COLOR_TILE_PICKUP, ms);
+}
+
+function worldToScreen(worldPos) {
+  const v = worldPos.clone().project(camera3);
+  const canvas = $("board");
+  const rect = canvas.getBoundingClientRect();
+  const wrapRect = $("grid").getBoundingClientRect();
+  const sx = (v.x * 0.5 + 0.5) * rect.width + (rect.left - wrapRect.left);
+  const sy = (-v.y * 0.5 + 0.5) * rect.height + (rect.top - wrapRect.top);
+  return { x: sx, y: sy };
+}
+
+function floatNumber(x, y, text, kind) {
+  const wp = hexCenter3(x, y); wp.y = 1.5;
+  const s = worldToScreen(wp);
+  const el = document.createElement("div");
+  el.className = `float-num ${kind}`;
+  el.textContent = text;
+  el.style.left = s.x + "px";
+  el.style.top = s.y + "px";
+  $("floats").appendChild(el);
+  const start = performance.now();
+  const total = 1100;
+  function frame(now) {
+    const k = Math.min(1, (now - start) / total);
+    el.style.transform = `translate(-50%, -50%) translateY(${-k * 40}px)`;
+    el.style.opacity = (1 - k).toFixed(2);
+    if (k < 1) requestAnimationFrame(frame); else el.remove();
+  }
+  requestAnimationFrame(frame);
+}
+
+
+function frostNovaEffect(centerXY, owner, radiusHexes, ms) {
+  const c = hexCenter3(centerXY.x, centerXY.y);
+  const color = owner === "p1" ? COLOR_P1 : COLOR_P2;
+  const frostColor = owner === "p1" ? COLOR_TILE_FROST_P1 : COLOR_TILE_FROST_P2;
+  const endR = HEX_W * (radiusHexes + 0.5);
+
+  // Expanding frost ring on the ground
+  const ringGeo = new THREE.RingGeometry(0.05, 0.15, 48);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0x88ccff, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(ringGeo, ringMat);
+  ring.position.set(c.x, 0.15, c.z);
+  ring.rotation.x = -Math.PI / 2;
+  fxGroup.add(ring);
+
+  // Central frost burst sphere
+  const flashGeo = new THREE.SphereGeometry(endR * 0.3, 16, 12);
+  const flashMat = new THREE.MeshBasicMaterial({ color: 0xaaddff, transparent: true, opacity: 0.5 });
+  const flash = new THREE.Mesh(flashGeo, flashMat);
+  flash.position.set(c.x, 0.3, c.z);
+  fxGroup.add(flash);
+
+  // Highlight hexes within radius with frost color
+  const tiles = [];
+  for (const h of hexesWithinRadius(centerXY.x, centerXY.y, radiusHexes)) {
+    const t = tileMeshes[`${h.x},${h.y}`];
+    if (t) {
+      tiles.push(t);
+      t.userData.surface.material.color.setHex(frostColor);
+    }
+  }
+
+  return tween(ms, (eased, raw) => {
+    const r = endR * eased;
+    ring.scale.set(r * 6.7, r * 6.7, 1);
+    ring.material.opacity = (1 - raw) * 0.95;
+    flash.scale.setScalar(1 - raw * 0.6);
+    flash.material.opacity = (1 - raw) * 0.5;
+  }).then(() => {
+    fxGroup.remove(ring); ringGeo.dispose(); ringMat.dispose();
+    fxGroup.remove(flash); flashGeo.dispose(); flashMat.dispose();
+    for (const t of tiles) t.userData.surface.material.color.setHex(t.userData.baseColor);
+  });
+}
+
+function blinkEffect(fromXY, toXY, owner, ms) {
+  const a = hexCenter3(fromXY.x, fromXY.y);
+  const b = hexCenter3(toXY.x, toXY.y);
+  const color = owner === "p1" ? COLOR_P1 : COLOR_P2;
+
+  // Vanish flash at origin
+  const vanishGeo = new THREE.SphereGeometry(0.5, 16, 12);
+  const vanishMat = new THREE.MeshBasicMaterial({ color: 0xccddff, transparent: true, opacity: 0.8 });
+  const vanish = new THREE.Mesh(vanishGeo, vanishMat);
+  vanish.position.set(a.x, 0.5, a.z);
+  fxGroup.add(vanish);
+
+  // Appear flash at destination
+  const appearGeo = new THREE.SphereGeometry(0.5, 16, 12);
+  const appearMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.0 });
+  const appear = new THREE.Mesh(appearGeo, appearMat);
+  appear.position.set(b.x, 0.5, b.z);
+  fxGroup.add(appear);
+
+  return tween(ms, (eased, raw) => {
+    // Vanish shrinks and fades
+    vanish.scale.setScalar(1 - eased);
+    vanish.material.opacity = (1 - eased) * 0.8;
+    // Appear grows and brightens
+    appear.scale.setScalar(eased);
+    appear.material.opacity = eased * 0.8;
+  }).then(() => {
+    fxGroup.remove(vanish); vanishGeo.dispose(); vanishMat.dispose();
+    fxGroup.remove(appear); appearGeo.dispose(); appearMat.dispose();
+  });
+}
+
+function rootedPulse(x, y, ms) {
+  const tile = tileMeshes[`${x},${y}`];
+  if (!tile) return Promise.resolve();
+  const frostColor = COLOR_TILE_ROOTED;
+  tile.userData.surface.material.color.setHex(frostColor);
+  return tween(ms, t => {
+    const c1 = new THREE.Color(frostColor);
+    const c2 = new THREE.Color(tile.userData.baseColor);
+    tile.userData.surface.material.color.copy(c1).lerp(c2, t);
+  });
+}
+
+async function animateProjectile(from, to, owner, kind) {
+  const a = hexCenter3(from.x, from.y); a.y = 0.9;
+  const b = hexCenter3(to.x, to.y); b.y = 0.9;
+  const isSpell = kind === "spell";
+  const colorHex = owner === "p1" ? COLOR_P1 : COLOR_P2;
+
+  let body;
+  if (isSpell) {
+    const geo = new THREE.SphereGeometry(0.3, 16, 12);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    body = new THREE.Mesh(geo, mat);
+    const halo = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55, 16, 12),
+      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.4 })
+    );
+    body.add(halo);
+    body.userData.dispose = [geo, mat, halo.geometry, halo.material];
+  } else {
+    const geo = new THREE.SphereGeometry(0.18, 12, 10);
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+    body = new THREE.Mesh(geo, mat);
+    body.userData.dispose = [geo, mat];
+  }
+  body.position.copy(a);
+  fxGroup.add(body);
+
+  // Tracer line (only for archer)
+  let line;
+  if (!isSpell) {
+    const lineGeo = new THREE.BufferGeometry().setFromPoints([a.clone(), a.clone()]);
+    const lineMat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.6 });
+    line = new THREE.Line(lineGeo, lineMat);
+    fxGroup.add(line);
+    body.userData.line = { line, lineGeo, lineMat };
+  }
+
+  const flightMs = dur(isSpell ? PHASE.spellFlight : PHASE.arrowFlight);
+  const arcPeak = isSpell ? 1.5 : 0.4;
+  await tween(flightMs, (eased, raw) => {
+    body.position.x = a.x + (b.x - a.x) * eased;
+    body.position.z = a.z + (b.z - a.z) * eased;
+    body.position.y = a.y + 4 * raw * (1 - raw) * arcPeak;
+    if (line) {
+      const positions = line.geometry.attributes.position.array;
+      positions[3] = body.position.x; positions[4] = body.position.y; positions[5] = body.position.z;
+      line.geometry.attributes.position.needsUpdate = true;
+    }
+  }, isSpell ? (t => t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2) : (t => t));
+
+  setTimeout(() => {
+    fxGroup.remove(body);
+    for (const d of body.userData.dispose || []) d.dispose && d.dispose();
+    if (body.userData.line) {
+      fxGroup.remove(body.userData.line.line);
+      body.userData.line.lineGeo.dispose();
+      body.userData.line.lineMat.dispose();
+    }
+  }, 200);
 }
 
 function renderCard(who, p) {
@@ -946,7 +1441,29 @@ function renderCard(who, p) {
   $(`${who}-pwr`).textContent = p.power.toFixed(1);
   const card = $(`${who}-card`);
   card.classList.toggle("dead", p.hp <= 0);
+  card.classList.toggle("rooted", (p.rooted || 0) > 0);
   renderAbilities(who, p);
+  // Render buff pills
+  renderBuffs(who, p);
+}
+
+function renderBuffs(who, p) {
+  let row = document.querySelector(`#${who}-card .buff-row`);
+  if (!row) {
+    row = document.createElement("div");
+    row.className = "buff-row";
+    document.getElementById(`${who}-card`).appendChild(row);
+  }
+  row.innerHTML = "";
+  const buffs = p.buffs || [];
+  for (const b of buffs) {
+    const pill = document.createElement("span");
+    pill.className = "buff-pill";
+    pill.title = b.name;
+    pill.innerHTML = `<span class="buff-icon">${b.icon}</span>`;
+    if (b.turns > 0) pill.innerHTML += `<span>${b.turns}</span>`;
+    row.appendChild(pill);
+  }
 }
 
 function renderAbilities(who, p) {
@@ -955,7 +1472,7 @@ function renderAbilities(who, p) {
   const abilities = p.abilities || [];
   for (const a of abilities) {
     const cooling = a.cooldown_max && a.cooldown_left > 0;
-    const ready = a.kind === "special" && !cooling;
+    const ready = (a.kind === "special" || a.kind === "reaction") && !cooling;
     const dead = p.hp <= 0;
     const el = document.createElement("div");
     el.className = `ability ${a.kind}` +
@@ -1003,10 +1520,12 @@ function renderPups(s) {
     const stillThere = s.objects.find(o => o.x === init.x && o.y === init.y);
     const div = document.createElement("div");
     div.className = "pup" + (stillThere ? "" : " collected");
+    const icon = init.icon || PUP_ICON;
+    const name = init.name || "Power Orb";
     div.innerHTML = `
-      <div class="pup-icon">${PUP_ICON}</div>
-      <div class="pup-val">+${init.value}</div>
-      <div class="pup-pos">${init.x},${init.y}</div>
+      <div class="pup-icon">${icon}</div>
+      <div class="pup-val">${name}</div>
+      <div class="pup-pos">+${init.value}</div>
     `;
     wrap.appendChild(div);
   }
@@ -1035,83 +1554,6 @@ function log(msg, kind) {
   e.textContent = msg;
   el.insertBefore(e, el.firstChild);
   while (el.children.length > 80) el.removeChild(el.lastChild);
-}
-
-function floatNumber(x, y, text, kind) {
-  const c = hexCenter(x, y);
-  const t = document.createElementNS(SVG_NS, "text");
-  t.setAttribute("class", `float-num-svg ${kind}`);
-  t.setAttribute("x", c.cx);
-  t.setAttribute("y", c.cy - HEX_SIZE * 0.5);
-  t.textContent = text;
-  $("floats").appendChild(t);
-  const startY = c.cy - HEX_SIZE * 0.5;
-  const start = performance.now();
-  const total = 1100;
-  function frame(now) {
-    const k = Math.min(1, (now - start) / total);
-    t.setAttribute("y", (startY - k * 30).toFixed(1));
-    t.setAttribute("opacity", (1 - k).toFixed(2));
-    if (k < 1) requestAnimationFrame(frame); else t.remove();
-  }
-  requestAnimationFrame(frame);
-}
-
-async function animateProjectile(from, to, owner, kind) {
-  const fx = $("fx");
-  const a = hexCenter(from.x, from.y);
-  const b = hexCenter(to.x, to.y);
-  const color = owner === "p1" ? "#4af" : "#f4a";
-  const isSpell = kind === "spell";
-  const line = document.createElementNS(SVG_NS, "line");
-  line.setAttribute("x1", a.cx); line.setAttribute("y1", a.cy);
-  line.setAttribute("x2", a.cx); line.setAttribute("y2", a.cy);
-  line.setAttribute("stroke", color);
-  line.setAttribute("stroke-width", isSpell ? "4" : "3");
-  line.setAttribute("stroke-linecap", "round");
-  line.setAttribute("opacity", isSpell ? "0.5" : "0.7");
-  line.style.filter = `drop-shadow(0 0 6px ${color})`;
-  fx.appendChild(line);
-  let body;
-  if (isSpell) {
-    body = document.createElementNS(SVG_NS, "g");
-    const halo = document.createElementNS(SVG_NS, "circle");
-    halo.setAttribute("r", "16"); halo.setAttribute("fill", color);
-    halo.setAttribute("opacity", "0.3"); halo.style.filter = "blur(4px)";
-    const core = document.createElementNS(SVG_NS, "circle");
-    core.setAttribute("r", "9"); core.setAttribute("fill", "#fff");
-    core.style.filter = `drop-shadow(0 0 14px ${color}) drop-shadow(0 0 6px ${color})`;
-    const inner = document.createElementNS(SVG_NS, "circle");
-    inner.setAttribute("r", "4"); inner.setAttribute("fill", color);
-    body.appendChild(halo); body.appendChild(core); body.appendChild(inner);
-    body.setAttribute("transform", `translate(${a.cx} ${a.cy})`);
-  } else {
-    body = document.createElementNS(SVG_NS, "circle");
-    body.setAttribute("r", "7"); body.setAttribute("fill", color);
-    body.setAttribute("cx", a.cx); body.setAttribute("cy", a.cy);
-    body.style.filter = `drop-shadow(0 0 10px ${color})`;
-  }
-  fx.appendChild(body);
-  const flightMs = dur(isSpell ? PHASE.spellFlight : PHASE.arrowFlight);
-  const start = performance.now();
-  return new Promise(resolve => {
-    function frame(now) {
-      const t = Math.min(1, (now - start) / Math.max(flightMs, 1));
-      const eased = isSpell ? (t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2) : t;
-      const x = a.cx + (b.cx - a.cx) * eased;
-      const y = a.cy + (b.cy - a.cy) * eased;
-      if (isSpell) {
-        const wobble = Math.sin(t * Math.PI * 4) * 4;
-        body.setAttribute("transform", `translate(${x} ${y + wobble})`);
-      } else {
-        body.setAttribute("cx", x); body.setAttribute("cy", y);
-      }
-      line.setAttribute("x2", x); line.setAttribute("y2", y);
-      if (t < 1) requestAnimationFrame(frame);
-      else { setTimeout(() => { body.remove(); line.remove(); }, 200); resolve(); }
-    }
-    requestAnimationFrame(frame);
-  });
 }
 
 function setActiveTurn(who) {
@@ -1149,6 +1591,7 @@ function hexesWithinRadius(cx, cy, r) {
 async function playEvent(ev) {
   switch (ev.type) {
     case "turn_start": {
+      sfx("turn", { volume: 0.4 });
       setActiveTurn(ev.who);
       setPhase(`${ev.who.toUpperCase()}'s turn`);
       log(`\u2014 ${ev.who.toUpperCase()}'s turn \u2014`, "system");
@@ -1165,6 +1608,7 @@ async function playEvent(ev) {
       break;
     }
     case "move": {
+      sfx("move", { volume: 0.5 });
       setPhase(`${ev.who.toUpperCase()} moves to (${ev.to.x},${ev.to.y})`);
       const player = ev.who === "p1" ? state.player1 : state.player2;
       await moveToken(ev.who, ev.from, ev.to, dur(PHASE.move));
@@ -1174,9 +1618,11 @@ async function playEvent(ev) {
       break;
     }
     case "pickup": {
-      setPhase(`${ev.who.toUpperCase()} grabs +${ev.value}`);
-      const hex = $(`h-${ev.at.x}-${ev.at.y}`);
-      if (hex) hex.classList.add("pickup-flash");
+      sfx("pickup");
+      const pupName = ev.name || "Power Orb";
+      const pupIcon = ev.icon || "";
+      setPhase(`${ev.who.toUpperCase()} grabs ${pupIcon} ${pupName}`);
+      pickupFlash(ev.at.x, ev.at.y, 450);
       const player = ev.who === "p1" ? state.player1 : state.player2;
       player.power = ev.power_after;
       state.objects = state.objects.filter(o => !(o.x === ev.at.x && o.y === ev.at.y));
@@ -1186,13 +1632,32 @@ async function playEvent(ev) {
       const fill = $(`${ev.who}-pwr-fill`);
       fill.classList.add("gain");
       setTimeout(() => fill.classList.remove("gain"), 600);
+      // Sync buff data from server
+      if (ev.buffs) {
+        player.buffs = ev.buffs;
+      }
+      if (ev.hp_after !== undefined) {
+        player.hp = ev.hp_after;
+      }
+      if (ev.max_hp_after !== undefined) {
+        player.max_hp = ev.max_hp_after;
+      }
       renderCard(ev.who, player);
-      log(`${ev.who.toUpperCase()} picks up power-up at (${ev.at.x},${ev.at.y}) +${ev.value}`, ev.who);
+      // Show buff description as floating text
+      if (ev.buff_desc) {
+        floatNumber(ev.at.x, ev.at.y, ev.buff_desc, ev.who);
+      }
+      log(`${ev.who.toUpperCase()} picks up ${pupIcon} ${pupName} +${ev.value}`, ev.who);
       await sleep(dur(PHASE.pickup));
       break;
     }
     case "cast": {
-      setPhase(`${ev.owner.toUpperCase()} ${ev.kind === "spell" ? "channeling spell" : "drawing arrow"}...`);
+      sfx(ev.kind === "frost_nova" ? "freeze" : ev.kind === "blink" ? "blink" : "cast");
+      const castVerb = ev.kind === "spell" ? "channeling spell"
+        : ev.kind === "frost_nova" ? "channeling Frost Nova"
+        : ev.kind === "blink" ? "preparing to blink"
+        : "drawing arrow";
+      setPhase(`${ev.owner.toUpperCase()} ${castVerb}...`);
       const card = $(`${ev.owner}-card`);
       card.classList.add("casting");
       setTimeout(() => card.classList.remove("casting"), dur(PHASE.cast) + 100);
@@ -1200,6 +1665,7 @@ async function playEvent(ev) {
       break;
     }
     case "projectile": {
+      sfx(ev.kind === "spell" ? "spell" : "arrow");
       const verb = ev.kind === "spell" ? "casts" : "shoots";
       setPhase(`${ev.owner.toUpperCase()} ${verb}!`);
       const card = $(`${ev.owner}-card`);
@@ -1210,6 +1676,7 @@ async function playEvent(ev) {
       break;
     }
     case "leap_start": {
+      sfx("leap");
       setPhase(`${ev.owner.toUpperCase()} winding up a heroic leap...`);
       const card = $(`${ev.owner}-card`);
       card.classList.add("casting");
@@ -1231,20 +1698,17 @@ async function playEvent(ev) {
       break;
     }
     case "shockwave": {
+      sfx("shockwave");
       setPhase(`SHOCKWAVE!`);
       await shockwaveRing(ev.center, ev.owner, ev.radius, dur(PHASE.shockwave));
       break;
     }
         case "spell_aoe": {
-      const r = ev.radius;
-      for (const h of hexesWithinRadius(ev.center.x, ev.center.y, r)) {
-        const el = $(`h-${h.x}-${h.y}`);
-        if (el) el.classList.add("spell-aoe", ev.owner);
-      }
-      await sleep(dur(PHASE.spellAoe));
+      await spellAoeHighlight(ev.center, ev.owner, ev.radius, dur(PHASE.spellAoe));
       break;
     }
     case "impact": {
+      sfx("hit");
       setPhase(`${ev.target.toUpperCase()} hit for ${ev.amount}!`);
       const player = ev.target === "p1" ? state.player1 : state.player2;
       player.hp = ev.hp_after;
@@ -1261,7 +1725,74 @@ async function playEvent(ev) {
       await sleep(dur(PHASE.impact));
       break;
     }
+    case "react_start": {
+      sfx("dodge");
+      setPhase(`${ev.owner.toUpperCase()} reacts \u2014 evasive dodge!`);
+      const card = $(`${ev.owner}-card`);
+      if (card) { card.classList.add("casting"); }
+      const tok = $(`tok-${ev.owner}`);
+      if (tok) tok.classList.add("reacting");
+      await sleep(dur(PHASE.reactStart));
+      break;
+    }
+    case "dodge_leap": {
+      const player = ev.who === "p1" ? state.player1 : state.player2;
+      log(`\u{1F4A8} ${ev.who.toUpperCase()} dodges to (${ev.to.x},${ev.to.y})`, ev.who);
+      await leapToken(ev.who, ev.from, ev.to, dur(PHASE.dodgeFlight));
+      player.x = ev.to.x; player.y = ev.to.y;
+      renderBoard(state);
+      renderCard(ev.who, player);
+      break;
+    }
+    case "react_end": {
+      const card = $(`${ev.owner}-card`);
+      if (card) { card.classList.remove("casting"); }
+      const tok = $(`tok-${ev.owner}`);
+      if (tok) tok.classList.remove("reacting");
+      break;
+    }
+    case "frost_nova": {
+      sfx("freeze");
+      setPhase(`${ev.owner.toUpperCase()} unleashes Frost Nova!`);
+      log(`${ev.owner.toUpperCase()} casts Frost Nova!`, ev.owner);
+      await frostNovaEffect(ev.center, ev.owner, ev.radius, dur(PHASE.frostNova));
+      break;
+    }
+    case "rooted": {
+      setPhase(`${ev.target.toUpperCase()} is FROZEN in place!`);
+      log(`${ev.target.toUpperCase()} rooted for ${ev.duration} turn(s)!`, "system");
+      const rootTok = $(`tok-${ev.target}`);
+      if (rootTok) { rootTok.classList.add("hit"); setTimeout(() => rootTok.classList.remove("hit"), 400); }
+      floatNumber(ev.at.x, ev.at.y, "ROOTED", "dmg");
+      await sleep(dur(PHASE.rootHold));
+      break;
+    }
+    case "root_hold": {
+      setPhase(`${ev.who.toUpperCase()} is frozen — can't move!`);
+      log(`${ev.who.toUpperCase()} is rooted in place`, "system");
+      await rootedPulse(ev.at.x, ev.at.y, dur(PHASE.rootHold));
+      break;
+    }
+    case "blink": {
+      sfx("blink");
+      setPhase(`${ev.who.toUpperCase()} blinks away!`);
+      log(`${ev.who.toUpperCase()} blinks to (${ev.to.x},${ev.to.y})`, ev.who);
+      const blinkPlayer = ev.who === "p1" ? state.player1 : state.player2;
+      const blinkG = playerMeshes[ev.who];
+      if (blinkG) blinkG.visible = false;
+      await blinkEffect(ev.from, ev.to, ev.who, dur(PHASE.blink));
+      blinkPlayer.x = ev.to.x; blinkPlayer.y = ev.to.y;
+      if (blinkG) {
+        const dest = hexCenter3(ev.to.x, ev.to.y);
+        blinkG.position.set(dest.x, 0, dest.z);
+        blinkG.visible = true;
+      }
+      renderBoard(state);
+      renderCard(ev.who, blinkPlayer);
+      break;
+    }
     case "clash": {
+      sfx("clash");
       const h = $(`h-${ev.at.x}-${ev.at.y}`);
       if (h) h.classList.add("both-here");
       if (ev.winner) {
@@ -1274,7 +1805,15 @@ async function playEvent(ev) {
       await sleep(dur(PHASE.clash));
       break;
     }
-    case "game_over": { setActiveTurn(null); setPhase("Game over"); break; }
+    case "buff_trigger": {
+      sfx("pickup", { volume: 0.3, rate: 1.2 });
+      floatNumber(ev.at.x, ev.at.y, ev.text, ev.who);
+      setPhase(ev.text);
+      await sleep(dur(PHASE.impact));
+      break;
+    }
+
+    case "game_over": { sfx("victory"); setActiveTurn(null); setPhase("Game over"); break; }
   }
 }
 
@@ -1330,8 +1869,8 @@ function showWin(s) {
   content.classList.remove("p2", "tie");
   let title;
   if (s.winner === "tie") { title = "Tie Game"; content.classList.add("tie"); }
-  else if (s.winner === "player1") { title = `Player 1 Wins! ${s.player1.icon}`; }
-  else { title = `Player 2 Wins! ${s.player2.icon}`; content.classList.add("p2"); }
+  else if (s.winner === "player1") { title = `${s.player1.class.toUpperCase()} wins! ${s.player1.icon}`; }
+  else { title = `${s.player2.class.toUpperCase()} wins! ${s.player2.icon}`; content.classList.add("p2"); }
   $("modal-title").textContent = title;
   $("modal-sub").textContent = `${s.player1.class} vs ${s.player2.class}`;
   $("modal-stats").innerHTML =
@@ -1368,9 +1907,9 @@ async function resetGame() {
   $("p2-class").disabled = false;
 }
 
-$("play").addEventListener("click", startGame);
-$("reset").addEventListener("click", resetGame);
-$("play-again").addEventListener("click", startGame);
+$("play").addEventListener("click", () => { sfx("start"); startGame(); });
+$("reset").addEventListener("click", () => { sfx("click"); resetGame(); });
+$("play-again").addEventListener("click", () => { sfx("start"); startGame(); });
 $("change-classes").addEventListener("click", () => {
   $("win-modal").classList.remove("show");
   resetGame();
@@ -1382,6 +1921,7 @@ $("speed").addEventListener("change", e => { speedMul = parseFloat(e.target.valu
   gridSize = s.grid;
   state = s;
   allInitialPups = s.objects.map(o => ({...o}));
+  initThree();
   buildGrid();
   renderBoard(s);
   renderCard("p1", s.player1);

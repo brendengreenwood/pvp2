@@ -3,6 +3,8 @@
 Board is an 11x11 hex grid using odd-r offset coordinates. All distances and
 neighbor lookups go through pvp.hex_distance / pvp.hex_neighbors.
 """
+import random
+
 from flask import Flask, jsonify, request, send_file
 from pvp import (
     make_player, Object, battle, CLASSES,
@@ -20,14 +22,39 @@ player2 = make_player("warrior", x=GRID - 1, y=GRID - 1)
 objects = []
 game_winner = None
 
+# Power-up definitions: (name, icon, value, buff_key, description)
+POWERUPS = [
+    ("Ember Shard",    "🔥", 0.4, "ignite",     "Attacks burn for 0.5 DoT"),
+    ("Arcane Prism",   "💎", 0.5, "amplify",    "+30% damage to all abilities"),
+    ("Void Crystal",   "🌑", 0.6, "siphon",     "Attacks steal 25% as HP"),
+    ("Storm Essence",  "⚡", 0.4, "haste",      "+1 movement speed"),
+    ("Blood Ruby",     "❤️", 0.5, "fortify",    "Heal 2 HP, +1 max HP"),
+    ("Frost Gem",      "❄️", 0.3, "chill",      "40% chance to slow on hit"),
+    ("Shadow Relic",   "🌀", 0.4, "phase",      "Dodge the next attack"),
+    ("Solar Fragment", "☀️", 0.6, "radiance",   "+0.5 splash to nearby hexes"),
+    ("Spirit Wisp",    "👻", 0.3, "ghost_step", "+1 speed for 3 turns"),
+    ("Dragon Scale",   "🐉", 0.7, "dragonhide", "Take 25% less damage"),
+]
 
-def create_objects():
+
+def create_objects(count=5):
+    """Spawn `count` power-ups at random positions away from player spawns."""
+    spawn_exclusion = {(0, 0), (GRID - 1, GRID - 1)}
+    # Keep a 2-hex buffer around spawn points
+    excluded = set()
+    for sx, sy in spawn_exclusion:
+        for dx in range(-2, 3):
+            for dy in range(-2, 3):
+                excluded.add((sx + dx, sy + dy))
+
+    candidates = [(x, y) for x in range(GRID) for y in range(GRID)
+                  if (x, y) not in excluded]
+    positions = random.sample(candidates, min(count, len(candidates)))
+    picks = random.sample(POWERUPS, min(count, len(POWERUPS)))
     return [
-        Object(x=5, y=5, value=1.0),
-        Object(x=2, y=2, value=0.3),
-        Object(x=8, y=2, value=0.3),
-        Object(x=2, y=8, value=0.3),
-        Object(x=8, y=8, value=0.3),
+        Object(x=pos[0], y=pos[1], value=pw[2], name=pw[0], icon=pw[1],
+               buff_key=pw[3])
+        for pos, pw in zip(positions, picks)
     ]
 
 
@@ -236,19 +263,211 @@ def try_leap(actor, opponent, events):
         "radius": actor.leap_radius,
     })
     if hex_distance(lx, ly, opponent.x, opponent.y) <= actor.leap_radius:
-        dmg = round(actor.leap_damage(), 2)
-        opponent.take_damage(dmg)
+        raw_dmg = round(actor.leap_damage(), 2)
+        actual = _apply_hit_effects(actor, opponent, raw_dmg, events, owner, target_who)
         events.append({
             "type": "impact",
             "kind": "leap",
             "target": target_who,
-            "amount": dmg,
+            "amount": actual,
             "hp_after": round(opponent.hp, 2),
             "at": {"x": opponent.x, "y": opponent.y},
         })
+        if opponent.alive():
+            try_react_dodge(opponent, actor, events)
 
     actor.cooldown = actor.leap_cooldown
     return True
+
+
+def try_react_dodge(defender, attacker, events):
+    """Archer reaction: when hit by an attacker, leap backward up to dodge_range.
+    Does NOT prevent the damage that just occurred — purely a repositioning
+    interrupt. Consumed when used (cooldown). Returns True if the dodge fired."""
+    if not isinstance(defender, Archer):
+        return False
+    if not defender.can_dodge():
+        return False
+    # Pick the in-bounds hex within dodge_range that maximizes distance from
+    # the attacker (and isn't currently occupied by the attacker).
+    best = None
+    best_d = hex_distance(defender.x, defender.y, attacker.x, attacker.y)
+    for (cx, cy) in hexes_within_range(defender.x, defender.y, defender.dodge_range):
+        if (cx, cy) == (attacker.x, attacker.y):
+            continue
+        if (cx, cy) == (defender.x, defender.y):
+            continue
+        d = hex_distance(cx, cy, attacker.x, attacker.y)
+        if d > best_d:
+            best_d = d
+            best = (cx, cy)
+    if best is None:
+        return False
+    owner = "p1" if defender is player1 else "p2"
+    from_x, from_y = defender.x, defender.y
+    dx, dy = best
+    events.append({"type": "react_start", "owner": owner, "kind": "dodge"})
+    events.append({
+        "type": "dodge_leap",
+        "who": owner,
+        "from": {"x": from_x, "y": from_y},
+        "to": {"x": dx, "y": dy},
+    })
+    defender.move(dx, dy)
+    defender.dodge_cd_left = defender.dodge_cooldown
+    events.append({"type": "react_end", "owner": owner, "kind": "dodge"})
+    return True
+
+
+def try_frost_nova(actor, opponent, events):
+    """Caster AoE CC: roots the opponent if within nova_radius. Returns True if fired."""
+    if not isinstance(actor, Caster):
+        return False
+    if not actor.can_nova():
+        return False
+    d = actor.dist_to(opponent)
+    if d > actor.nova_radius:
+        return False
+
+    owner = "p1" if actor is player1 else "p2"
+    target = "p2" if actor is player1 else "p1"
+
+    events.append({"type": "cast", "owner": owner, "kind": "frost_nova"})
+    events.append({
+        "type": "frost_nova",
+        "owner": owner,
+        "center": {"x": actor.x, "y": actor.y},
+        "radius": actor.nova_radius,
+    })
+
+    # Root the opponent
+    opponent.rooted_turns = actor.root_duration
+    events.append({
+        "type": "rooted",
+        "target": target,
+        "duration": actor.root_duration,
+        "at": {"x": opponent.x, "y": opponent.y},
+    })
+
+    actor.nova_cd_left = actor.nova_cooldown
+    return True
+
+
+def try_blink(actor, opponent, events):
+    """Caster escape: teleport up to blink_range hexes away from the opponent.
+    Used proactively when the opponent is dangerously close. Returns True if fired."""
+    if not isinstance(actor, Caster):
+        return False
+    if not actor.can_blink():
+        return False
+    d = actor.dist_to(opponent)
+    # Only blink when opponent is threatening (within 3 hexes)
+    if d > 3:
+        return False
+
+    owner = "p1" if actor is player1 else "p2"
+    from_x, from_y = actor.x, actor.y
+
+    # Find the in-bounds hex within blink_range that maximizes distance from opponent
+    best = None
+    best_d = d
+    for (bx, by) in hexes_within_range(actor.x, actor.y, actor.blink_range):
+        if (bx, by) == (actor.x, actor.y):
+            continue
+        if (bx, by) == (opponent.x, opponent.y):
+            continue
+        bd = hex_distance(bx, by, opponent.x, opponent.y)
+        if bd > best_d:
+            best_d = bd
+            best = (bx, by)
+
+    if best is None:
+        return False
+
+    bx, by = best
+    events.append({"type": "cast", "owner": owner, "kind": "blink"})
+    events.append({
+        "type": "blink",
+        "who": owner,
+        "from": {"x": from_x, "y": from_y},
+        "to": {"x": bx, "y": by},
+    })
+    actor.move(bx, by)
+    actor.blink_cd_left = actor.blink_cooldown
+    return True
+
+
+def _apply_hit_effects(attacker, defender, raw_dmg, events, owner, target):
+    """Apply buff-modified damage and post-hit effects. Returns actual damage dealt."""
+    # Damage multiplier (Arcane Prism)
+    dmg = raw_dmg * attacker.dmg_mult
+
+    # Defender phase dodge (Shadow Relic) — absorb the hit entirely
+    if defender.has_phase:
+        defender.has_phase = False
+        defender.buffs = [b for b in defender.buffs if b["key"] != "phase"]
+        events.append({
+            "type": "buff_trigger",
+            "who": target,
+            "buff": "phase",
+            "text": "PHASED!",
+            "at": {"x": defender.x, "y": defender.y},
+        })
+        return 0
+
+    # Damage reduction (Dragon Scale)
+    dmg *= defender.dr_mult
+    dmg = round(dmg, 2)
+
+    defender.take_damage(dmg)
+
+    # Lifesteal (Void Crystal)
+    if attacker.lifesteal > 0 and dmg > 0:
+        heal = round(dmg * attacker.lifesteal, 2)
+        attacker.hp = min(attacker.hp + heal, attacker.max_hp)
+        events.append({
+            "type": "buff_trigger",
+            "who": owner,
+            "buff": "siphon",
+            "text": f"+{heal:.1f}",
+            "at": {"x": attacker.x, "y": attacker.y},
+        })
+
+    # Burn DoT (Ember Shard) — immediate extra tick
+    if attacker.burn_dmg > 0 and defender.alive():
+        burn = round(attacker.burn_dmg, 2)
+        defender.take_damage(burn)
+        events.append({
+            "type": "buff_trigger",
+            "who": target,
+            "buff": "ignite",
+            "text": f"🔥{burn:.1f}",
+            "at": {"x": defender.x, "y": defender.y},
+        })
+
+    # Splash damage (Solar Fragment) — damage to hexes adjacent to impact
+    if attacker.splash_dmg > 0:
+        events.append({
+            "type": "buff_trigger",
+            "who": owner,
+            "buff": "radiance",
+            "text": "☀️SPLASH",
+            "at": {"x": defender.x, "y": defender.y},
+        })
+
+    # Chill / slow (Frost Gem) — reduce opponent speed for 1 turn
+    if attacker.slow_chance > 0 and defender.alive():
+        if random.random() < attacker.slow_chance:
+            defender.bonus_speed = max(-1, defender.bonus_speed - 1)
+            events.append({
+                "type": "buff_trigger",
+                "who": target,
+                "buff": "chill",
+                "text": "CHILLED",
+                "at": {"x": defender.x, "y": defender.y},
+            })
+
+    return dmg
 
 
 def try_attack(attacker, defender, events):
@@ -259,7 +478,7 @@ def try_attack(attacker, defender, events):
     if isinstance(attacker, Archer):
         d = attacker.dist_to(defender)
         if d <= attacker.attack_range and d >= 1:
-            dmg = round(attacker.shot_damage(), 2)
+            raw_dmg = round(attacker.shot_damage(), 2)
             events.append({"type": "cast", "owner": owner, "kind": "arrow"})
             events.append({
                 "type": "projectile",
@@ -267,24 +486,26 @@ def try_attack(attacker, defender, events):
                 "kind": "arrow",
                 "from": {"x": attacker.x, "y": attacker.y},
                 "to": {"x": defender.x, "y": defender.y},
-                "dmg": dmg,
+                "dmg": raw_dmg,
             })
-            defender.take_damage(dmg)
+            actual = _apply_hit_effects(attacker, defender, raw_dmg, events, owner, target)
             events.append({
                 "type": "impact",
                 "kind": "arrow",
                 "target": target,
-                "amount": dmg,
+                "amount": actual,
                 "hp_after": round(defender.hp, 2),
                 "at": {"x": defender.x, "y": defender.y},
             })
+            if defender.alive():
+                try_react_dodge(defender, attacker, events)
 
     elif isinstance(attacker, Caster):
         if attacker.cooldown > 0:
             return
         d = attacker.dist_to(defender)
         if d <= attacker.attack_range:
-            dmg = round(attacker.spell_damage(), 2)
+            raw_dmg = round(attacker.spell_damage(), 2)
             events.append({"type": "cast", "owner": owner, "kind": "spell"})
             events.append({
                 "type": "projectile",
@@ -292,7 +513,7 @@ def try_attack(attacker, defender, events):
                 "kind": "spell",
                 "from": {"x": attacker.x, "y": attacker.y},
                 "to": {"x": defender.x, "y": defender.y},
-                "dmg": dmg,
+                "dmg": raw_dmg,
             })
             events.append({
                 "type": "spell_aoe",
@@ -300,15 +521,17 @@ def try_attack(attacker, defender, events):
                 "center": {"x": defender.x, "y": defender.y},
                 "radius": attacker.spell_radius,
             })
-            defender.take_damage(dmg)
+            actual = _apply_hit_effects(attacker, defender, raw_dmg, events, owner, target)
             events.append({
                 "type": "impact",
                 "kind": "spell",
                 "target": target,
-                "amount": dmg,
+                "amount": actual,
                 "hp_after": round(defender.hp, 2),
                 "at": {"x": defender.x, "y": defender.y},
             })
+            if defender.alive():
+                try_react_dodge(defender, attacker, events)
             attacker.cooldown = attacker.spell_cooldown
     # Warriors don't ranged-attack; their "attack" is the melee clash.
 
@@ -342,6 +565,11 @@ def check_hp_winner():
 @app.route("/")
 def index():
     return send_file("index.html")
+
+
+@app.route("/sounds/<path:filename>")
+def serve_sound(filename):
+    return send_file(f"sounds/{filename}")
 
 
 @app.route("/config", methods=["POST"])
@@ -390,12 +618,21 @@ def _abilities_for(p):
             {"key": "shot", "name": "Power Shot", "icon": "\U0001F3F9",
              "kind": "basic", "range": p.attack_range, "radius": None,
              "cooldown_max": None, "cooldown_left": 0},
+            {"key": "dodge", "name": "Evasive Dodge", "icon": "\U0001F4A8",
+             "kind": "reaction", "range": p.dodge_range, "radius": None,
+             "cooldown_max": p.dodge_cooldown, "cooldown_left": p.dodge_cd_left},
         ]
     if cls == "caster":
         return [
             {"key": "bolt", "name": "Arcane Bolt", "icon": "\U0001F52E",
              "kind": "special", "range": p.attack_range, "radius": p.spell_radius,
              "cooldown_max": p.spell_cooldown, "cooldown_left": p.cooldown},
+            {"key": "frost_nova", "name": "Frost Nova", "icon": "\u2744",
+             "kind": "special", "range": 0, "radius": p.nova_radius,
+             "cooldown_max": p.nova_cooldown, "cooldown_left": p.nova_cd_left},
+            {"key": "blink", "name": "Blink", "icon": "\u26A1",
+             "kind": "special", "range": p.blink_range, "radius": None,
+             "cooldown_max": p.blink_cooldown, "cooldown_left": p.blink_cd_left},
         ]
     return []
 
@@ -410,7 +647,10 @@ def serialize_player(p):
         "max_hp": p.max_hp,
         "range": p.attack_range,
         "cooldown": p.cooldown,
+        "rooted": p.rooted_turns,
         "abilities": _abilities_for(p),
+        "buffs": [{"key": b["key"], "name": b["name"], "icon": b["icon"],
+                   "turns": b["turns"]} for b in p.buffs],
     }
 
 
@@ -429,33 +669,72 @@ def take_turn(actor, opponent, who, events):
     events.append({"type": "turn_start", "who": who})
     events.append({"type": "think", "who": who})
 
-    # Heroic leap (warrior special). If it fires, it replaces the normal move.
-    leaped = try_leap(actor, opponent, events)
+    is_rooted = actor.rooted_turns > 0
+    moved = False
 
-    if not leaped:
-        # Decide & move (1 hex)
-        from_x, from_y = actor.x, actor.y
-        tx, ty = decide_move(actor, opponent)
-        step_toward(actor, tx, ty)
-        events.append({
-            "type": "move",
-            "who": who,
-            "from": {"x": from_x, "y": from_y},
-            "to": {"x": actor.x, "y": actor.y},
-        })
+    # Caster blink (escape) — fires before normal movement when threatened
+    if not is_rooted:
+        blinked = try_blink(actor, opponent, events)
+        if blinked:
+            moved = True
+
+    # Heroic leap (warrior special). If it fires, it replaces the normal move.
+    if not moved and not is_rooted:
+        leaped = try_leap(actor, opponent, events)
+        if leaped:
+            moved = True
+
+    if not moved:
+        if is_rooted:
+            # Can't move — emit a rooted event for the frontend
+            events.append({
+                "type": "root_hold",
+                "who": who,
+                "at": {"x": actor.x, "y": actor.y},
+            })
+        else:
+            # Decide & move (1 + bonus_speed hexes)
+            from_x, from_y = actor.x, actor.y
+            tx, ty = decide_move(actor, opponent)
+            steps = 1 + actor.bonus_speed
+            for _ in range(steps):
+                step_toward(actor, tx, ty)
+            events.append({
+                "type": "move",
+                "who": who,
+                "from": {"x": from_x, "y": from_y},
+                "to": {"x": actor.x, "y": actor.y},
+            })
 
     # Pickup if standing on an unclaimed object
     for obj in objects:
         if obj.held_by is None and actor.x == obj.x and actor.y == obj.y:
             actor.pickup(obj)
+            # Find the buff description from POWERUPS table
+            buff_desc = ""
+            for pw in POWERUPS:
+                if pw[3] == obj.buff_key:
+                    buff_desc = pw[4]
+                    break
             events.append({
                 "type": "pickup",
                 "who": who,
                 "at": {"x": obj.x, "y": obj.y},
                 "value": obj.value,
+                "name": obj.name,
+                "icon": obj.icon,
+                "buff_key": obj.buff_key,
+                "buff_desc": buff_desc,
                 "power_after": round(actor.power, 2),
+                "hp_after": round(actor.hp, 2),
+                "max_hp_after": actor.max_hp,
+                "buffs": [{"key": b["key"], "name": b["name"], "icon": b["icon"],
+                           "turns": b["turns"]} for b in actor.buffs],
             })
             break
+
+    # Frost Nova (caster CC) — use when opponent is close, before ranged attack
+    try_frost_nova(actor, opponent, events)
 
     # Ranged attack (archer/caster only)
     try_attack(actor, opponent, events)
@@ -530,7 +809,7 @@ def _final_state():
         "grid": GRID,
         "player1": serialize_player(player1),
         "player2": serialize_player(player2),
-        "objects": [{"x": o.x, "y": o.y, "value": o.value} for o in unclaimed],
+        "objects": [{"x": o.x, "y": o.y, "value": o.value, "name": o.name, "icon": o.icon, "buff_key": o.buff_key} for o in unclaimed],
         "game_over": game_winner is not None,
         "winner": game_winner,
     }
