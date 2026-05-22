@@ -4,7 +4,7 @@
 // modules can read/write the same references.
 // =========================================================================
 
-export const PUP_ICON = "\u{1F48E}";
+export const PUP_ICON = "⟡"; // brand symbol — no emoji per design system
 
 export const PHASE = {
   turnStart: 250,

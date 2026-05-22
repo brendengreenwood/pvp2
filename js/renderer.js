@@ -13,21 +13,22 @@ export const HEX_R = 1.0;                       // hex radius in world units (po
 export const HEX_W = HEX_R * Math.sqrt(3);      // hex width (flat-to-flat)
 export const HEX_H = HEX_R * 1.5;               // vertical step between rows
 
-export const COLOR_P1 = 0x44aaff;
-export const COLOR_P2 = 0xff44aa;
-export const COLOR_TILE = 0x2a2a3a;
-export const COLOR_TILE_OBJ = 0x3a3424;
-export const COLOR_TILE_P1 = 0x1a4060;
-export const COLOR_TILE_P2 = 0x60204a;
+// Design-system palette — velvet + sapphire/amethyst families
+export const COLOR_P1 = 0x5c8fde;           // sapphire
+export const COLOR_P2 = 0xc270e8;           // amethyst
+export const COLOR_TILE = 0x1c1633;         // velvet
+export const COLOR_TILE_OBJ = 0x2a1f44;     // velvet-2 (relic glow)
+export const COLOR_TILE_P1 = 0x2c5dd8;      // sapphire-deep
+export const COLOR_TILE_P2 = 0x8a3fb8;      // amethyst-deep
 export const COLOR_TILE_BOTH = 0x6a3066;
-export const COLOR_TILE_AOE_P1 = 0x2a5aa0;
-const COLOR_TILE_AOE_P2 = 0xa02a5a;
-const COLOR_TILE_SHOCK_P1 = 0x3060c0;
-const COLOR_TILE_SHOCK_P2 = 0xc03060;
-const COLOR_TILE_PICKUP = 0xaa8800;
-export const COLOR_TILE_FROST_P1 = 0x2080cc;
-const COLOR_TILE_FROST_P2 = 0xcc2080;
-export const COLOR_TILE_ROOTED = 0x4488bb;
+export const COLOR_TILE_AOE_P1 = 0x3a6ae8;  // sapphire bright
+const COLOR_TILE_AOE_P2 = 0xa050c8;         // amethyst bright
+const COLOR_TILE_SHOCK_P1 = 0x4a7af0;
+const COLOR_TILE_SHOCK_P2 = 0xb060d0;
+const COLOR_TILE_PICKUP = 0xc79a3d;         // gold
+export const COLOR_TILE_FROST_P1 = 0x5fbfa5; // verdigris
+const COLOR_TILE_FROST_P2 = 0x7ee0c8;       // frost gem
+export const COLOR_TILE_ROOTED = 0x5fbfa5;   // verdigris
 
 let scene, camera3, renderer, boardGroup, fxGroup;
 let tileMeshes = {};      // "x,y" -> {mesh, baseColor}
@@ -56,7 +57,7 @@ function makeHexMesh(color) {
     pts.push(new THREE.Vector3(Math.cos(a) * HEX_R * 0.97, 0.06, Math.sin(a) * HEX_R * 0.97));
   }
   const borderGeo = new THREE.BufferGeometry().setFromPoints(pts);
-  const line = new THREE.Line(borderGeo, new THREE.LineBasicMaterial({ color: 0x555575 }));
+  const line = new THREE.Line(borderGeo, new THREE.LineBasicMaterial({ color: 0x6a4a14 })); // gold-deep
   const group = new THREE.Group();
   group.add(mesh);
   group.add(line);
@@ -94,7 +95,7 @@ function makePlayerMesh(who) {
 function makePickupMesh() {
   const group = new THREE.Group();
   const geo = new THREE.OctahedronGeometry(0.32, 0);
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffd24a, roughness: 0.25, metalness: 0.8, emissive: 0xffaa22, emissiveIntensity: 0.6 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xf0d68a, roughness: 0.25, metalness: 0.8, emissive: 0xc79a3d, emissiveIntensity: 0.6 }); // gold-bright / gold
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.y = 0.5;
   group.add(mesh);
@@ -135,7 +136,7 @@ export function initThree() {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x14141e);
+  scene.background = new THREE.Color(0x0d0a1f);  // --ink
 
   camera3 = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
   // True top-down camera (preserves 3D meshes, animations, effects)
@@ -145,10 +146,10 @@ export function initThree() {
   const sun = new THREE.DirectionalLight(0xffffff, 1.1);
   sun.position.set(8, 14, 6);
   scene.add(sun);
-  const fill = new THREE.DirectionalLight(0x6688ff, 0.35);
+  const fill = new THREE.DirectionalLight(0x8868cc, 0.3); // subtle amethyst fill
   fill.position.set(-6, 8, -4);
   scene.add(fill);
-  scene.add(new THREE.AmbientLight(0x404060, 0.7));
+  scene.add(new THREE.AmbientLight(0x2a1f44, 0.8)); // velvet-2 ambient
 
   boardGroup = new THREE.Group();
   scene.add(boardGroup);
@@ -437,7 +438,7 @@ function worldToScreen(worldPos) {
   const v = worldPos.clone().project(camera3);
   const canvas = $("board");
   const rect = canvas.getBoundingClientRect();
-  const wrapRect = $("grid").getBoundingClientRect();
+  const wrapRect = $("grid-wrap").getBoundingClientRect();
   const sx = (v.x * 0.5 + 0.5) * rect.width + (rect.left - wrapRect.left);
   const sy = (-v.y * 0.5 + 0.5) * rect.height + (rect.top - wrapRect.top);
   return { x: sx, y: sy };

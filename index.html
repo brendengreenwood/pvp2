@@ -1,139 +1,197 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-<meta charset="utf-8">
-<title>PvP Game – Class Wars</title>
-<link rel="stylesheet" href="css/style.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/howler/2.2.4/howler.min.js"></script>
-<script type="importmap">
-{
-  "imports": {
-    "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Auto·Battler — A Tome of Hex &amp; Sigil</title>
+
+  <!-- Google Fonts: Cinzel Decorative, Cinzel, Spectral, IBM Plex Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700&family=Cinzel:wght@500;600;700;800&family=IBM+Plex+Mono:wght@500&family=Spectral:ital,wght@0,400;1,400&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="css/style.css">
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+    }
   }
-}
-</script>
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/howler@2.2.4/dist/howler.min.js"></script>
 </head>
 <body>
+<div class="arc-root">
 
-  <!-- Top: arena -->
-  <div class="arena">
-    <div class="arena-header">
-      <div id="status"></div>
-      <div id="phase"></div>
+  <!-- ═══════ HEADER ═══════ -->
+  <header class="arc-head">
+    <div class="arc-head-left">
+      <div class="arc-title">AUTO·BATTLER</div>
+      <div class="arc-subtitle">A Tome of Hex &amp; Sigil ❦ Local Duel</div>
     </div>
-    <div id="grid-wrap">
-      <div id="grid">
-        <canvas id="board"></canvas><div id="floats"></div>
+    <div class="arc-round" id="round">ROUND I</div>
+    <div class="arc-head-right">
+      <div class="arc-turn-banner" id="turn-banner">
+        <span class="arc-turn-pip"></span>
+        <span id="turn-text">AWAITING COMBATANTS</span>
       </div>
     </div>
-    <div class="arena-footer">
-      <div class="pups" id="pups"></div>
-      <div class="log-wrap">
-        <div class="log" id="log"></div>
-      </div>
-    </div>
-  </div>
+  </header>
 
-  <!-- Bottom dock: P1 | controls | P2 -->
-  <div class="dock">
-    <!-- Player 1 bay -->
-    <div class="bay p1-bay">
-      <div class="picker">
-        <label>Player 1 Class</label>
-        <select id="p1-class">
-          <option value="warrior">⚔ Warrior</option>
-          <option value="archer">🏹 Archer</option>
-          <option value="caster">🔮 Caster</option>
-        </select>
+  <!-- ═══════ MAIN: P1 Card | Board | P2 Card ═══════ -->
+  <main class="arc-main">
+
+    <!-- P1 CARD -->
+    <div class="arc-card p1" id="p1-card">
+      <div class="arc-banner">
+        <div class="arc-banner-row">
+          <span class="arc-player-label">PLAYER ❦ I</span>
+          <select id="p1-class" class="arc-class-select">
+            <option value="warrior">⚔ WARRIOR</option>
+            <option value="archer">✺ ARCHER</option>
+            <option value="caster">✦ CASTER</option>
+          </select>
+        </div>
+        <div class="arc-class-name p1" id="p1-classname">WARRIOR</div>
       </div>
-      <div class="pcard p1" id="p1-card">
-        <div class="pcard-top">
-          <span class="icon" id="p1-icon">⚔</span>
-          <div class="pcard-title">
-            <h3>Player 1</h3>
-            <div class="class-name" id="p1-classname">warrior</div>
-          </div>
+      <div class="arc-portrait">
+        <span class="arc-portrait-glyph" id="p1-glyph">⚔</span>
+      </div>
+      <div class="arc-stats">
+        <div class="arc-stat-row">
+          <span class="arc-stat-label">VITAE</span>
+          <div class="arc-stat-bar"><div class="arc-stat-fill vitae" id="p1-hp-fill" style="width:100%"></div></div>
+          <span class="arc-stat-val" id="p1-hp">5.0 <span class="max">/ 5</span></span>
         </div>
-        <div class="hp-row">
-          <span class="label">HP</span>
-          <div class="hp-bar"><div class="hp-fill" id="p1-hp-fill" style="width:100%"></div></div>
-          <span class="num" id="p1-hp">5 / 5</span>
+        <div class="arc-stat-row">
+          <span class="arc-stat-label">MANA</span>
+          <div class="arc-stat-bar"><div class="arc-stat-fill mana" id="p1-pwr-fill" style="width:0%"></div></div>
+          <span class="arc-stat-val" id="p1-pwr">0.0</span>
         </div>
-        <div class="hp-row">
-          <span class="label">PWR</span>
-          <div class="hp-bar"><div class="pwr-fill" id="p1-pwr-fill" style="width:0%"></div></div>
-          <span class="num" id="p1-pwr">0</span>
-        </div>
-        <div class="abilities" id="p1-abilities"></div>
+      </div>
+      <div class="arc-buffs" id="p1-buffs">
+        <span class="none">No enchantments</span>
+      </div>
+      <div class="arc-abilities" id="p1-abilities">
+        <div class="arc-section-label">ABILITIES</div>
       </div>
     </div>
 
-    <!-- Center command bay -->
-    <div class="cmd-bay">
-      <button id="play" class="play-btn">
-        <span class="play-icon">▶</span>
-        <span class="play-label">Play</span>
+    <!-- HEX BOARD -->
+    <div class="arc-board">
+      <div class="arc-board-strip">
+        <div class="l">
+          <span class="arc-chip p1"><span class="dot"></span><span id="p1-chip-name">WARRIOR</span></span>
+        </div>
+        <div class="c" id="board-status">THE ARENA</div>
+        <div class="r">
+          <span class="arc-chip p2"><span class="dot"></span><span id="p2-chip-name">CASTER</span></span>
+        </div>
+      </div>
+      <div class="arc-board-canvas" id="grid-wrap">
+        <canvas id="board"></canvas>
+        <div id="floats"></div>
+        <div id="phase"></div>
+      </div>
+    </div>
+
+    <!-- P2 CARD -->
+    <div class="arc-card p2" id="p2-card">
+      <div class="arc-banner">
+        <div class="arc-banner-row">
+          <span class="arc-player-label">PLAYER ❦ II</span>
+          <select id="p2-class" class="arc-class-select">
+            <option value="warrior">⚔ WARRIOR</option>
+            <option value="archer">✺ ARCHER</option>
+            <option value="caster" selected>✦ CASTER</option>
+          </select>
+        </div>
+        <div class="arc-class-name p2" id="p2-classname">CASTER</div>
+      </div>
+      <div class="arc-portrait">
+        <span class="arc-portrait-glyph" id="p2-glyph">✦</span>
+      </div>
+      <div class="arc-stats">
+        <div class="arc-stat-row">
+          <span class="arc-stat-label">VITAE</span>
+          <div class="arc-stat-bar"><div class="arc-stat-fill vitae" id="p2-hp-fill" style="width:100%"></div></div>
+          <span class="arc-stat-val" id="p2-hp">5.0 <span class="max">/ 5</span></span>
+        </div>
+        <div class="arc-stat-row">
+          <span class="arc-stat-label">MANA</span>
+          <div class="arc-stat-bar"><div class="arc-stat-fill mana" id="p2-pwr-fill" style="width:0%"></div></div>
+          <span class="arc-stat-val" id="p2-pwr">0.0</span>
+        </div>
+      </div>
+      <div class="arc-buffs" id="p2-buffs">
+        <span class="none">No enchantments</span>
+      </div>
+      <div class="arc-abilities" id="p2-abilities">
+        <div class="arc-section-label">ABILITIES</div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ═══════ BOTTOM RAIL ═══════ -->
+  <footer class="arc-bottom">
+
+    <!-- RELICS (trophy case) -->
+    <div class="arc-trophies" id="trophies">
+      <div class="arc-bottom-head">
+        RELICS <span class="sub">5 scattered upon the field</span>
+      </div>
+      <div class="arc-gems" id="gems"></div>
+    </div>
+
+    <!-- CHRONICLE (combat log) -->
+    <div class="arc-scroll" id="chronicle">
+      <div class="arc-scroll-head">
+        THE CHRONICLE <span class="sub">a record of deeds</span>
+      </div>
+    </div>
+
+    <!-- ACTIONS -->
+    <div class="arc-actions">
+      <button class="arc-seal" id="play">
+        <span class="swirl">❦</span>
+        COMMENCE
+        <span class="sub">begin the duel</span>
       </button>
-      <div class="cmd-row">
-        <button id="reset">↻ Reset</button>
-        <div class="speed-control">
-          <span>Speed</span>
-          <select id="speed">
-            <option value="0.5">0.5× Slow</option>
-            <option value="1" selected>1× Normal</option>
-            <option value="2">2× Fast</option>
-            <option value="4">4× Very Fast</option>
-            <option value="999">Instant</option>
+      <div class="arc-mini-row">
+        <button class="arc-mini-btn" id="reset">SURRENDER</button>
+        <div class="arc-speed-wrap">
+          <span class="arc-speed-label">TEMPO</span>
+          <select id="speed" class="arc-speed-select">
+            <option value="0.5">SLOW</option>
+            <option value="1" selected>NORMAL</option>
+            <option value="2">SWIFT</option>
+            <option value="4">HASTE</option>
+            <option value="999">INSTANT</option>
           </select>
         </div>
       </div>
     </div>
+  </footer>
 
-    <!-- Player 2 bay -->
-    <div class="bay p2-bay">
-      <div class="picker">
-        <label>Player 2 Class</label>
-        <select id="p2-class">
-          <option value="warrior">⚔ Warrior</option>
-          <option value="archer">🏹 Archer</option>
-          <option value="caster" selected>🔮 Caster</option>
-        </select>
-      </div>
-      <div class="pcard p2" id="p2-card">
-        <div class="pcard-top">
-          <span class="icon" id="p2-icon">🔮</span>
-          <div class="pcard-title">
-            <h3>Player 2</h3>
-            <div class="class-name" id="p2-classname">caster</div>
-          </div>
-        </div>
-        <div class="hp-row">
-          <span class="label">HP</span>
-          <div class="hp-bar"><div class="hp-fill" id="p2-hp-fill" style="width:100%"></div></div>
-          <span class="num" id="p2-hp">5 / 5</span>
-        </div>
-        <div class="hp-row">
-          <span class="label">PWR</span>
-          <div class="hp-bar"><div class="pwr-fill" id="p2-pwr-fill" style="width:0%"></div></div>
-          <span class="num" id="p2-pwr">0</span>
-        </div>
-        <div class="abilities" id="p2-abilities"></div>
-      </div>
+</div>
+
+<!-- ═══════ VICTORY MODAL ═══════ -->
+<div id="win-modal">
+  <div class="arc-victory" id="modal-content">
+    <div class="arc-victory-eyebrow" id="modal-eyebrow">PLAYER I · WARRIOR</div>
+    <div class="arc-victory-headline">VICTORY</div>
+    <div class="arc-victory-sub" id="modal-sub">warrior vs caster</div>
+    <div class="arc-victory-stamp" id="modal-stamp">HARD-FOUGHT</div>
+    <dl class="arc-victory-ledger" id="modal-stats"></dl>
+    <div class="arc-victory-actions">
+      <button class="arc-seal" id="play-again" style="font-size:13px; padding: 12px 24px;">
+        <span class="swirl">❦</span> REMATCH
+      </button>
+      <button class="arc-mini-btn" id="change-classes">CHANGE CLASSES</button>
     </div>
   </div>
-
-  <!-- Win modal -->
-  <div id="win-modal">
-    <div class="modal" id="modal-content">
-      <h2 id="modal-title">Player 1 Wins!</h2>
-      <div class="modal-sub" id="modal-sub"></div>
-      <div class="modal-stats" id="modal-stats"></div>
-      <div class="modal-actions">
-        <button class="primary" id="play-again">Play Again</button>
-        <button id="change-classes">Change Classes</button>
-      </div>
-    </div>
-  </div>
+</div>
 
 <script type="module" src="js/main.js"></script>
 </body>

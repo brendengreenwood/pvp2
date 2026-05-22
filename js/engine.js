@@ -529,4 +529,13 @@ export function engineReset() {
 export function engineState() {
   if (!engine.p1) engineConfig("warrior", "warrior");
   return finalState();
-}
+}
+
+// =========================================================================
+// TEST-ONLY EXPORTS — exposed for unit tests in tests/unit/.
+// These names are not used by the runtime UI. No behavioural change.
+// =========================================================================
+export { GamePlayer, GameObj, engine as __engineRef };
+export function __setEngineWinner(w) { engine.winner = w; }
+export function __setObjects(arr) { engine.objects = arr; }
+
