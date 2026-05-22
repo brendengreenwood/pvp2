@@ -152,9 +152,29 @@ $("change-classes").addEventListener("click", () => {
 });
 $("speed").addEventListener("change", e => { game.speedMul = parseFloat(e.target.value); });
 
-// Update cards when class dropdowns change
-$("p1-class").addEventListener("change", () => { resetGame(); });
-$("p2-class").addEventListener("change", () => { resetGame(); });
+// Update cards when class dropdowns change. Re-read both selects so the
+// engine reconfigures to the new matchup (engineReset alone re-uses the
+// previously stored classes).
+function reconfigFromSelects() {
+  const c1 = $("p1-class").value;
+  const c2 = $("p2-class").value;
+  const s = engineConfig(c1, c2);
+  game.gridSize = s.grid;
+  game.state = s;
+  game.allInitialPups = s.objects.map(o => ({...o}));
+  buildGrid();
+  renderBoard(s);
+  renderCard("p1", s.player1);
+  renderCard("p2", s.player2);
+  renderPups(s);
+  updateChipNames();
+  setActiveTurn(null);
+  setBoardStatus("THE ARENA");
+  setRound(0);
+  setPhase("");
+}
+$("p1-class").addEventListener("change", reconfigFromSelects);
+$("p2-class").addEventListener("change", reconfigFromSelects);
 
 // =========================================================================
 // INIT
