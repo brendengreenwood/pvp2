@@ -1,0 +1,22 @@
+{
+  "name": "auto-battler",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Auto·Battler — A Tome of Hex & Sigil. Vanilla ES-module hex-grid PvP duel.",
+  "scripts": {
+    "serve": "serve -l 8085 .",
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "coverage": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.47.0",
+    "@vitest/coverage-v8": "^2.1.0",
+    "jsdom": "^25.0.0",
+    "serve": "^14.2.0",
+    "vitest": "^2.1.0"
+  }
+}

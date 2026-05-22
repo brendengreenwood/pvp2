@@ -2,8 +2,30 @@ import { sfx } from './sound.js';
 import { $, game, PHASE, dur, sleep } from './shared.js';
 import { engineConfig, engineStep, engineReset } from './engine.js';
 import { initThree, buildGrid, renderBoard } from './renderer.js';
-import { renderCard, renderPups, setPhase, setPlayBtn, log, setActiveTurn, playEvent } from './ui.js';
+import {
+  renderCard, renderPups, setPhase, setPlayBtn, log, setActiveTurn,
+  playEvent, setRound, setBoardStatus, updateChipNames
+} from './ui.js';
 
+// =========================================================================
+// CONTENT — terminology helpers
+// =========================================================================
+const CLASS_NAMES = { warrior: "WARRIOR", archer: "ARCHER", caster: "CASTER" };
+
+function toRoman(n) {
+  if (n <= 0) return "0";
+  const vals = [1000,900,500,400,100,90,50,40,10,9,5,4,1];
+  const syms = ["M","CM","D","CD","C","XC","L","XL","X","IX","V","IV","I"];
+  let r = "";
+  for (let i = 0; i < vals.length; i++) {
+    while (n >= vals[i]) { r += syms[i]; n -= vals[i]; }
+  }
+  return r;
+}
+
+// =========================================================================
+// GAME LOOP
+// =========================================================================
 async function playRound(events, finalState) {
   for (const ev of events) await playEvent(ev);
   game.state = finalState;
@@ -28,7 +50,10 @@ async function startGame() {
   renderCard("p1", s.player1);
   renderCard("p2", s.player2);
   renderPups(s);
-  log(`New game: ${c1} vs ${c2}`, "system");
+  updateChipNames();
+  setBoardStatus("BATTLE JOINED");
+  setRound(0);
+  log("The duel commences.", "system");
   game.playing = true;
   setPlayBtn(true);
   $("play").disabled = true;
@@ -48,17 +73,38 @@ async function loop() {
 
 function showWin(s) {
   const modal = $("win-modal");
-  const content = $("modal-content");
-  content.classList.remove("p2", "tie");
-  let title;
-  if (s.winner === "tie") { title = "Tie Game"; content.classList.add("tie"); }
-  else if (s.winner === "player1") { title = `${s.player1.class.toUpperCase()} wins! ${s.player1.icon}`; }
-  else { title = `${s.player2.class.toUpperCase()} wins! ${s.player2.icon}`; content.classList.add("p2"); }
-  $("modal-title").textContent = title;
+
+  // Eyebrow
+  let eyebrow, stamp, stampClass;
+  if (s.winner === "tie") {
+    eyebrow = "A DRAW";
+    stamp = "STALEMATE";
+    stampClass = "hard";
+  } else {
+    const w = s.winner === "player1" ? s.player1 : s.player2;
+    const wNum = s.winner === "player1" ? "I" : "II";
+    eyebrow = `PLAYER ${wNum} · ${(w.class || "").toUpperCase()}`;
+    // Stamp based on remaining HP
+    const hpPct = w.hp / w.max_hp;
+    if (hpPct > 0.8) { stamp = "FLAWLESS"; stampClass = "flawless"; }
+    else if (hpPct > 0.4) { stamp = "HARD-FOUGHT"; stampClass = "hard"; }
+    else { stamp = "PYRRHIC"; stampClass = "pyrrhic"; }
+  }
+
+  $("modal-eyebrow").textContent = eyebrow;
+  $("modal-stamp").textContent = stamp;
+  $("modal-stamp").className = `arc-victory-stamp ${stampClass}`;
   $("modal-sub").textContent = `${s.player1.class} vs ${s.player2.class}`;
-  $("modal-stats").innerHTML =
-    `P1 HP: ${s.player1.hp.toFixed(1)} / Power: ${s.player1.power.toFixed(1)}<br>` +
-    `P2 HP: ${s.player2.hp.toFixed(1)} / Power: ${s.player2.power.toFixed(1)}`;
+
+  // Stat ledger
+  const stats = $("modal-stats");
+  stats.innerHTML = `
+    <dt>P1 VITAE</dt><dd>${s.player1.hp.toFixed(1)}</dd>
+    <dt>P2 VITAE</dt><dd>${s.player2.hp.toFixed(1)}</dd>
+    <dt>P1 MANA</dt><dd>${s.player1.power.toFixed(1)}</dd>
+    <dt>P2 MANA</dt><dd>${s.player2.power.toFixed(1)}</dd>
+  `;
+
   modal.classList.add("show");
   game.playing = false;
   $("play").disabled = false;
@@ -66,6 +112,7 @@ function showWin(s) {
   $("p1-class").disabled = false;
   $("p2-class").disabled = false;
   setPhase("");
+  setBoardStatus("THE DUEL IS DECIDED");
 }
 
 async function resetGame() {
@@ -81,8 +128,11 @@ async function resetGame() {
   renderCard("p1", s.player1);
   renderCard("p2", s.player2);
   renderPups(s);
+  updateChipNames();
   setActiveTurn(null);
-  log("Game reset", "system");
+  setBoardStatus("THE ARENA");
+  setRound(0);
+  log("The field is reset.", "system");
   setPhase("");
   $("play").disabled = false;
   setPlayBtn(false);
@@ -90,6 +140,9 @@ async function resetGame() {
   $("p2-class").disabled = false;
 }
 
+// =========================================================================
+// EVENT WIRING
+// =========================================================================
 $("play").addEventListener("click", () => { sfx("start"); startGame(); });
 $("reset").addEventListener("click", () => { sfx("click"); resetGame(); });
 $("play-again").addEventListener("click", () => { sfx("start"); startGame(); });
@@ -103,6 +156,9 @@ $("speed").addEventListener("change", e => { game.speedMul = parseFloat(e.target
 $("p1-class").addEventListener("change", () => { resetGame(); });
 $("p2-class").addEventListener("change", () => { resetGame(); });
 
+// =========================================================================
+// INIT
+// =========================================================================
 (async () => {
   const c1 = $("p1-class").value;
   const c2 = $("p2-class").value;
@@ -116,5 +172,8 @@ $("p2-class").addEventListener("change", () => { resetGame(); });
   renderCard("p1", s.player1);
   renderCard("p2", s.player2);
   renderPups(s);
-  log("Ready. Pick classes and press Play.", "system");
+  updateChipNames();
+  setBoardStatus("THE ARENA");
+  setRound(0);
+  log("Choose thy champions and commence.", "system");
 })();

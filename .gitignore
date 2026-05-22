@@ -6,3 +6,10 @@
 .vscode/
 Thumbs.db
 .DS_Store
+
+# Node / test tooling
+node_modules/
+coverage/
+test-results/
+playwright-report/
+.playwright/
